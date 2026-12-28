@@ -1,0 +1,80 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>CMS Simulator V0.2</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { margin: 16px; font: 15px system-ui; background: #f3f4f6; color: #1f2937; }
+        .controls { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+        label { display: grid; gap: 4px; }
+        input, select, button { font: inherit; padding: 8px; max-width: 100%; }
+        button { background: #dc2626; color: white; border: 0; border-radius: 6px; }
+        article { margin: 24px auto; background: white; padding: 12px; max-width: 100%; }
+        iframe { display: block; width: 100%; border: 0; }
+        a { color: #dc2626; }
+        #code { white-space: pre-wrap; overflow-wrap: anywhere; }
+    </style>
+</head>
+<body>
+    <h1>CMS Simulator V0.2</h1>
+    <p>Simulasi lokal, bukan CMS asli. Uji ukuran dan pembatasan iframe.</p>
+    <div class="controls">
+        <label>Lebar artikel (px)
+            <select id="width">
+                <option>320</option><option>360</option><option>390</option>
+                <option>600</option><option selected>768</option><option>1000</option>
+            </select>
+        </label>
+        <label>Tinggi iframe (px)
+            <input id="height" type="number" min="250" max="1200" value="500">
+        </label>
+        <label>ID turnamen <input id="id" value="demo"></label>
+        <label>Bahasa (uji parameter URL)
+            <select id="lang"><option>id</option><option>en</option></select>
+        </label>
+        <label>Sandbox
+            <select id="sandbox">
+                <option value="none">Tanpa sandbox</option>
+                <option value="allow-scripts allow-same-origin">Scripts + same origin</option>
+                <option value="allow-scripts">Scripts saja</option>
+                <option value="">Sandbox ketat</option>
+            </select>
+        </label>
+        <button id="apply">Terapkan</button>
+    </div>
+    <article id="article">
+        <h2>Contoh Artikel Turnamen</h2>
+        <p>Paragraf sebelum bracket untuk menguji scrolling halaman artikel.</p>
+        <div id="mount"></div>
+        <p><a id="fallback" target="_blank" rel="noopener">Lihat bracket lengkap</a></p>
+        <p>Paragraf setelah bracket untuk menguji apakah pembaca dapat melanjutkan membaca artikel.</p>
+    </article>
+    <h2>Kode embed</h2>
+    <pre id="code"></pre>
+    <script>
+        const $ = id => document.getElementById(id);
+        function apply() {
+            const id = $('id').value.trim();
+            if (!/^[a-z0-9-]+$/.test(id)) return alert('ID tidak valid');
+            const url = new URL('./', location.href);
+            url.searchParams.set('id', id);
+            url.searchParams.set('lang', $('lang').value);
+            const height = Math.max(250, Math.min(1200, Number($('height').value) || 500));
+            $('article').style.width = `${Number($('width').value) + 24}px`;
+            const frame = document.createElement('iframe');
+            frame.title = 'Swiss Stage';
+            frame.src = url.href;
+            frame.height = height;
+            frame.width = '100%';
+            if ($('sandbox').value !== 'none') frame.setAttribute('sandbox', $('sandbox').value);
+            $('mount').replaceChildren(frame);
+            $('fallback').href = url.href;
+            $('code').textContent = frame.outerHTML;
+        }
+        $('apply').onclick = apply;
+        apply();
+    </script>
+</body>
+</html>
