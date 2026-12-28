@@ -96,17 +96,18 @@
         ['1-1','1-2'], ['2-1','2-2'], ['1-2','2-2']
     ];
     // Edges indicate possible record progression, not individual match pairings.
+    let boardWidth = 1420, boardHeight = 1080;
     let scale = 1;
     let previewReceived = false;
     function zoom(value) {
         scale = Math.max(0.15, Math.min(2, value));
         $('board').style.transform = `scale(${scale})`;
-        $('space').style.width = `${1420 * scale}px`;
-        $('space').style.height = `${1080 * scale}px`;
+        $('space').style.width = `${boardWidth * scale}px`;
+        $('space').style.height = `${boardHeight * scale}px`;
         $('zoom').textContent = `${Math.round(scale * 100)}%`;
     }
     function fit() {
-        zoom(Math.min($('viewport').clientWidth / 1420, $('viewport').clientHeight / 1080));
+        zoom(Math.min($('viewport').clientWidth / boardWidth, $('viewport').clientHeight / boardHeight));
         $('viewport').scrollTo(0, 0);
     }
     function node(tag, text, cls) {
@@ -128,18 +129,32 @@
     }
     function render(data) {
         $('title').textContent = data.title;
+        const elimination = ['single','double'].includes(data.format);
+        const layout = {...positions};
+        if (elimination) {
+            const upper = data.groups.filter(g=>g.record.startsWith('U'));
+            const lower = data.groups.filter(g=>g.record.startsWith('L'));
+            const topHeight = Math.max(250, upper[0].matches.length*100+100);
+            upper.forEach((g,i)=>layout[g.record]=[20+i*286, 20+(topHeight-g.matches.length*90)/2]);
+            lower.forEach((g,i)=>layout[g.record]=[20+i*286, topHeight+60]);
+            layout.GF=[20+Math.max(upper.length,lower.length)*286,topHeight/2];
+        }
+        boardWidth = elimination ? Math.max(...data.groups.map(g=>layout[g.record][0]+264)) : 1420;
+        boardHeight = elimination ? Math.max(...data.groups.map(g=>layout[g.record][1]+g.matches.length*100+100)) : 1080;
+        $('board').style.width = boardWidth+'px';
+        $('board').style.height = boardHeight+'px';
         $('board').replaceChildren();
         const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
-        svg.setAttribute('width', '1420');
-        svg.setAttribute('height', '1080');
+        svg.setAttribute('width', boardWidth);
+        svg.setAttribute('height', boardHeight);
         $('board').append(svg);
         for (const g of data.groups) {
-            if (!positions[g.record]) continue;
-            const [x,y] = positions[g.record];
+            if (!layout[g.record]) continue;
+            const [x,y] = layout[g.record];
             const box = node('section', '', 'group');
             box.style.left = `${x}px`;
             box.style.top = `${y}px`;
-            box.append(node('h2', g.title ? `${g.title} · ${g.record}` : `SWISS STAGE ${g.record}`));
+            box.append(node('h2', elimination ? g.title || g.record : (g.title ? `${g.title} · ${g.record}` : `SWISS STAGE ${g.record}`)));
             if (g.date) box.append(node('small', g.date, 'round-date'));
             for (const m of g.matches) {
                 const row = node('div', '', 'match');
@@ -160,7 +175,29 @@
             }
             $('board').append(box);
         }
-        for (const [a,b] of edges) {
+        if (elimination) {
+            const cards = new Map();
+            const board = $('board');
+            data.groups.forEach((g,i)=>{
+                const section = board.querySelectorAll('.group')[i];
+                g.matches.forEach((m,j)=>cards.set(m.id,{m,el:section.querySelectorAll('.match')[j],section}));
+            });
+            for (const {m,el,section} of cards.values()) for (const side of ['A','B']) {
+                const src = m['source'+side];
+                const from = src && cards.get(src.id);
+                if (!from) continue;
+                const x = from.section.offsetLeft+from.el.offsetLeft+from.el.offsetWidth;
+                const y = from.section.offsetTop+from.el.offsetTop+from.el.offsetHeight/2;
+                const u = section.offsetLeft+el.offsetLeft;
+                const w = section.offsetTop+el.offsetTop+el.offsetHeight/2;
+                const path = document.createElementNS(svg.namespaceURI,'path');
+                path.setAttribute('d',`M${x} ${y} H${x+15} V${w} H${u}`);
+                path.setAttribute('stroke','#9ca3af'); path.setAttribute('fill','none');
+                if(src.result==='loser') path.setAttribute('stroke-dasharray','4 4');
+                svg.append(path);
+            }
+        }
+        for (const [a,b] of elimination ? [] : edges) {
             const [x,y] = positions[a];
             const [u,w] = positions[b];
             const path = document.createElementNS(svg.namespaceURI,'path');
