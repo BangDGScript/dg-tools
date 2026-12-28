@@ -13,10 +13,16 @@
         .match { display: grid; grid-template-columns: repeat(auto-fit,minmax(110px,1fr)); gap: 6px; border-bottom: 1px solid #ddd; padding: 6px 0; }
         iframe { width: 100%; height: 500px; border: 0; }
         textarea { width: 100%; height: 100px; }
+        body { color: #1f2937; background: #f3f4f6; }
+        button { background: #dc2626; color: white; border: 0; border-radius: 6px; cursor: pointer; }
+        button:hover { background: #b91c1c; }
+        input, select, textarea { border: 1px solid #d1d5db; border-radius: 6px; background: white; }
+        .match { background: white; padding: 8px; margin-bottom: 6px; border-radius: 6px; }
+        iframe { background: white; }
     </style>
 </head>
 <body>
-    <h1>Tournament Editor V0.1</h1>
+    <h1>Tournament Editor V0.2</h1>
     <p>Ubah data, preview, lalu ekspor JSON ke repository viewer.</p>
     <label>URL viewer <input id="url" type="url"></label>
     <label>ID turnamen <input id="id" value="demo"></label>
@@ -30,6 +36,8 @@
     <button id="export">Export JSON</button>
     <p id="status" role="status"></p>
     <iframe id="frame" title="Preview bracket"></iframe>
+    <label>Tinggi iframe (px) <input id="height" type="number" min="250" max="1200" value="500"></label>
+    <p><a href="../tournament-viewer/simulator.html" target="_blank" rel="noopener">Buka CMS Simulator</a></p>
     <label>Kode embed <textarea id="embed" readonly></textarea></label>
 <script>
     const $ = id => document.getElementById(id);
@@ -477,7 +485,9 @@
     $('preview').onclick = run(() => {
         const u = url();
         const frame = $('frame');
-        $('embed').value = `<iframe src="${u.href.replace(/&/g,'&amp;')}" width="100%" height="500" style="border:0" loading="lazy"></iframe>`;
+        const height = Math.max(250, Math.min(1200, Number($('height').value) || 500));
+        frame.style.height = `${height}px`;
+        $('embed').value = `<iframe src="${u.href.replace(/&/g,'&amp;')}" width="100%" height="${height}" style="border:0" loading="lazy"></iframe>`;
         u.searchParams.set('previewOrigin', location.origin);
         frame.onload = () => frame.contentWindow.postMessage({type:'preview',data:sync()},u.origin);
         frame.src = u.href;
