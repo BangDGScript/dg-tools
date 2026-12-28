@@ -19,10 +19,16 @@
         input, select, textarea { border: 1px solid #d1d5db; border-radius: 6px; background: white; }
         .match { background: white; padding: 8px; margin-bottom: 6px; border-radius: 6px; }
         iframe { background: white; }
+        .team-panel { grid-column: span 2; border: 1px solid #d1d5db; border-radius: 8px; padding: 12px; min-width: 0; }
+        .team-panel select { width: 100%; }
+        .team-panel h3 { margin: 0 0 8px; color: #b91c1c; }
+        .team-panel small { display: block; color: #6b7280; }
+        .manual-fields { border-top: 1px solid #e5e7eb; margin-top: 12px; padding-top: 8px; }
+        @media (max-width: 480px) { .team-panel { grid-column: 1 / -1; } }
     </style>
 </head>
 <body>
-    <h1>Tournament Editor V0.4</h1>
+    <h1>Tournament Editor V0.4.1</h1>
     <p>Ubah data, preview, lalu ekspor JSON ke repository viewer.</p>
     <label>URL viewer <input id="url" type="url"></label>
     <label>ID turnamen <input id="id" value="demo"></label>
@@ -46,7 +52,7 @@
         <button id="loadTeams">Muat teams.json</button>
         <button id="exportTeams">Export teams.json</button>
         <label>Import database tim <input id="teamFile" type="file" accept=".json"></label>
-        <p id="teamCount"></p>
+        <p id="teamCount">Database belum dimuat. Klik Muat teams.json atau import database.</p>
     </details>
     <p><button id="saveDraft">Simpan draft</button> <button id="restoreDraft">Pulihkan draft</button></p>
     <div id="matches"></div>
@@ -558,7 +564,7 @@
                 const check = document.createElement('input');
                 check.type = 'checkbox'; check.checked = !!m['manual'+side];
                 check.onchange = () => { m['manual'+side] = check.checked; saveDraft(); };
-                label.append(check, ` Manual ${side} (${src.result} ${src.id})`);
+                label.append(check, ` Kunci Tim ${side} (override jalur ${src.result} ${src.id})`);
                 row.append(label);
             }
             const timeLabel = document.createElement('label');
@@ -569,21 +575,60 @@
             clock.onchange = () => { m.time = clock.value ? clock.value+' WIB' : ''; rows(); saveDraft(); };
             timeLabel.append(clock); row.append(timeLabel);
             for (const side of ['A', 'B']) {
+                const panel = document.createElement('section');
+                panel.className = 'team-panel';
+                const heading = document.createElement('h3');
+                heading.textContent = 'Tim ' + side;
+                panel.append(heading);
                 const wrap = document.createElement('label');
-                wrap.textContent = 'Pilih tim ' + side;
+                wrap.textContent = 'Pilih dari database tim';
                 const select = document.createElement('select');
-                select.append(new Option('Manual / pilih tim', ''));
+                select.append(new Option(teams.length ? '— Pilih tim dari database —' : 'Database belum dimuat', ''));
                 teams.forEach((t, i) => select.append(new Option(t.name + (t.country ? ' · ' + t.country : ''), i)));
+                select.disabled = !teams.length;
+                const nameKey = side.toLowerCase();
+                const logoKey = 'logo' + side;
+                const syncSelection = () => {
+                    const matches = teams.map((t, i) => ({t, i})).filter(({t}) =>
+                        (t.short || t.name) === m[nameKey] && (t.logo || '') === (m[logoKey] || ''));
+                    select.value = matches.length === 1 ? String(matches[0].i) : '';
+                };
                 select.onchange = () => {
                     if (select.value === '') return;
                     const t = teams[Number(select.value)];
-                    m[side.toLowerCase()] = t.short || t.name;
-                    m['logo' + side] = t.logo || '';
+                    m[nameKey] = t.short || t.name;
+                    m[logoKey] = t.logo || '';
                     rows();
                     saveDraft();
                 };
                 wrap.append(select);
-                row.append(wrap);
+                panel.append(wrap);
+                const hint = document.createElement('small');
+                hint.textContent = teams.length ? teams.length + ' tim tersedia. Pilihan mengisi nama dan logo di bawah.' : 'Muat teams.json di bagian Database tim reusable.';
+                panel.append(hint);
+                const manual = document.createElement('div');
+                manual.className = 'manual-fields';
+                const title = document.createElement('strong');
+                title.textContent = 'Pengisian manual / edit hasil pilihan';
+                manual.append(title);
+                for (const [key, label, placeholder] of [[nameKey, 'Nama / singkatan tim', 'Contoh: RRQ'], [logoKey, 'URL logo tim', 'https://...']]) {
+                    const field = document.createElement('label');
+                    field.textContent = label;
+                    const input = document.createElement('input');
+                    input.type = 'text';
+                    input.placeholder = placeholder;
+                    input.value = m[key] ?? '';
+                    input.oninput = () => {
+                        m[key] = input.value;
+                        syncSelection();
+                        saveDraft();
+                    };
+                    field.append(input);
+                    manual.append(field);
+                }
+                panel.append(manual);
+                syncSelection();
+                row.append(panel);
             }
             const statusWrap = document.createElement('label');
             statusWrap.textContent = 'Status';
@@ -595,7 +640,7 @@
             status.onchange = () => { m.status = status.value; saveDraft(); };
             statusWrap.append(status);
             row.append(statusWrap);
-            for (const [key,label] of Object.entries({a:'Tim A',b:'Tim B',sa:'Skor A',sb:'Skor B',bo:'Best of',time:'Jadwal',logoA:'URL logo A',logoB:'URL logo B'})) {
+            for (const [key,label] of Object.entries({sa:'Skor A',sb:'Skor B',bo:'Best of',time:'Jadwal'})) {
                 const wrap = document.createElement('label');
                 wrap.textContent = label;
                 const input = document.createElement('input');
