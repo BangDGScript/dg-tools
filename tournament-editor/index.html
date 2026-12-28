@@ -28,7 +28,7 @@
     </style>
 </head>
 <body>
-    <h1>Tournament Editor V0.5</h1>
+    <h1>Tournament Editor V0.7</h1>
     <p>Ubah data, preview, lalu ekspor JSON ke repository viewer.</p>
     <label>URL viewer <input id="url" type="url"></label>
     <label>ID turnamen <input id="id" value="demo"></label>
@@ -41,6 +41,17 @@
     <button id="new">Turnamen baru</button>
     <button id="load">Muat dari viewer</button>
     <label>Import JSON <input id="file" type="file" accept=".json"></label>
+    <fieldset style="margin:12px 0;border:1px solid #d1d5db;border-radius:8px">
+        <legend>Stage turnamen</legend>
+        <label>Stage aktif <select id="stage"></select></label>
+        <label>Nama stage <input id="stageName"></label>
+        <button id="addStage">Tambah stage (format dan jumlah tim di atas)</button>
+        <label>Transfer peserta dari stage <select id="sourceStage"></select></label>
+        <label>Peserta <select id="sourceTeam"></select></label>
+        <label>Slot tujuan <select id="targetSlot"></select></label>
+        <button id="transfer">Masukkan peserta ke slot</button>
+        <small>Transfer manual dari klasemen grup atau daftar peserta Swiss. Periksa kelolosan sesuai aturan turnamen.</small>
+    </fieldset>
     <label>Ronde / kelompok <select id="group"></select></label>
     <label>Judul ronde / kelompok <input id="roundTitle"></label>
     <label>Tanggal ronde <input id="roundDate" placeholder="14 Januari 2027"></label>
@@ -65,6 +76,8 @@
     <iframe id="frame" title="Preview bracket"></iframe>
     <label>Tinggi iframe (px) <input id="height" type="number" min="250" max="1200" value="500"></label>
     <p><a href="../tournament-viewer/simulator.html" target="_blank" rel="noopener">Buka CMS Simulator</a></p>
+    <label><input id="onlyStage" type="checkbox" style="width:auto"> Embed hanya stage aktif</label>
+    <button id="generateEmbed">Buat kode embed</button>
     <label>Kode embed <textarea id="embed" readonly></textarea></label>
 <script>
     const $ = id => document.getElementById(id);
@@ -551,6 +564,63 @@
     $('url').value = new URL('../tournament-viewer/', location.href).href;
     let teams = [];
     const draftKey = 'tournament-editor-v04-draft';
+    let stages = [data];
+    let activeStage = 0;
+    function pack() {
+        const id = $('id').value.trim(), title = $('title').value;
+        if (stages.length === 1) return {...data, id, title};
+        return {schemaVersion:1, id, title, stages:stages.map(s=>({...s, id, title}))};
+    }
+    function stageUI() {
+        $('stage').replaceChildren(...stages.map((s,i)=>new Option(s.stageName || `Stage ${i+1}`,i)));
+        $('stage').value=activeStage;
+        $('stageName').value=data.stageName || `Stage ${activeStage+1}`;
+        $('sourceStage').replaceChildren(...stages.map((s,i)=>({s,i})).filter(x=>x.i<activeStage).map(({s,i})=>new Option(s.stageName || `Stage ${i+1}`,i)));
+        transferUI();
+    }
+    function transferUI() {
+        const source = $('sourceStage').value === '' ? null : stages[Number($('sourceStage').value)];
+        const options=[];
+        if(source) for(const g of source.groups) {
+            const ranked=['group','roundrobin'].includes(source.format);
+            const names=ranked ? standings(g).map(t=>t.name) : [...new Set(g.matches.flatMap(m=>[m.a,m.b]).filter(n=>n && n!=='TBD'))];
+            names.forEach((name,i)=>{
+                const m=g.matches.find(m=>m.a===name || m.b===name);
+                options.push(new Option(`${g.title||g.record} · ${ranked?`${i+1}. `:''}${name}`,JSON.stringify({name,logo:m.a===name?m.logoA:m.logoB})));
+            });
+        }
+        $('sourceTeam').replaceChildren(...options);
+        const slots=[];
+        data.groups.forEach((g,gi)=>g.matches.forEach((m,mi)=>['A','B'].forEach(side=>{
+            if(!m['source'+side]) slots.push(new Option(`${g.title||g.record} / Match ${mi+1} / Tim ${side}: ${m[side.toLowerCase()]||'TBD'}`,JSON.stringify([gi,mi,side])));
+        })));
+        $('targetSlot').replaceChildren(...slots);
+    }
+    $('sourceStage').onchange=transferUI;
+    $('stage').onchange=()=>{
+        const id=$('id').value,title=$('title').value;
+        activeStage=Number($('stage').value); data=stages[activeStage];
+        data.id=id;data.title=title;show();saveDraft();
+    };
+    $('stageName').onchange=()=>{data.stageName=$('stageName').value.trim();stageUI();saveDraft();};
+    $('transfer').onclick=run(()=>{
+        if(!$('sourceTeam').value || !$('targetSlot').value) throw Error('Pilih peserta dan slot tujuan.');
+        const {name,logo} = JSON.parse($('sourceTeam').value);
+        const [gi,mi,side]=JSON.parse($('targetSlot').value);
+        if(!confirm('Masukkan '+name+' ke slot tujuan? Skor terkait dapat direset.')) return;
+        editTeam(data.groups[gi],data.groups[gi].matches[mi],side,name,logo||'');
+        advance(data);rows();transferUI();saveDraft();
+    });
+    function newStage() {
+        const format=$('format').value;
+        if(['group','roundrobin'].includes(format)) return makeGroups(format,format==='group'?Math.max(2,Math.min(8,Math.floor(Number($('groupCount').value)||2))):1,Math.max(2,Math.min(16,Math.floor(Number($('groupSize').value)||4))));
+        return format==='swiss'?structuredClone(template):makeBracket(format,Number($('count').value));
+    }
+    $('addStage').onclick=run(()=>{
+        const id=$('id').value,title=$('title').value;
+        const next=newStage();next.id=id;next.title=title;next.stageName=`Stage ${stages.length+1}`;
+        stages.push(next);activeStage=stages.length-1;data=next;show();saveDraft();
+    });
     function currentGroup() {
         return data.groups[Number($('group').value)];
     }
@@ -558,7 +628,7 @@
         try {
             data.id = $('id').value.trim();
             data.title = $('title').value;
-            localStorage.setItem(draftKey, JSON.stringify({data, teams}));
+            localStorage.setItem(draftKey, JSON.stringify({data:pack(), teams}));
         } catch (err) {
             $('status').textContent = 'Draft gagal disimpan: ' + err.message;
         }
@@ -612,6 +682,7 @@
         $('title').value = data.title;
         $('group').replaceChildren(...data.groups.map((g,i) => new Option(g.title || g.record,i)));
         rows();
+        stageUI();
     }
     function rows() {
         $('matches').replaceChildren();
@@ -734,13 +805,14 @@
         data.id = $('id').value.trim();
         data.title = $('title').value.trim();
         if (!/^[a-z0-9-]+$/.test(data.id)) throw Error('ID hanya huruf kecil, angka, dan tanda hubung.');
-        return data;
+        return pack();
     }
     function url() {
         const u = new URL($('url').value);
         if (!['https:','http:'].includes(u.protocol)) throw Error('URL viewer tidak valid.');
         u.search = '';
         u.searchParams.set('id', sync().id);
+        if($('onlyStage').checked) u.searchParams.set('stage',String(activeStage+1));
         return u;
     }
     function run(fn) {
@@ -780,12 +852,15 @@
     $('teamFile').onchange = run(async () => acceptTeams(JSON.parse(await $('teamFile').files[0].text())));
     $('exportTeams').onclick = () => download({schemaVersion:1, teams}, 'teams.json');
     $('advance').onclick = () => { advance(data); rows(); saveDraft(); $('status').textContent = 'Jalur diterapkan. Skor slot yang berubah direset.'; };
-    $('new').onclick = () => { if (!confirm('Buat turnamen baru? Ekspor pekerjaan lama terlebih dahulu.')) return; const format=$('format').value; if(['group','roundrobin'].includes(format)){ data=makeGroups(format,format==='group'?Math.max(2,Math.min(8,Math.floor(Number($('groupCount').value)||2))):1,Math.max(2,Math.min(16,Math.floor(Number($('groupSize').value)||4)))); } else data = format === 'swiss' ? structuredClone(template) : makeBracket($('format').value, Number($('count').value)); data.id = 'turnamen-baru'; data.title = 'Turnamen Baru'; show(); saveDraft(); };
+    $('new').onclick = () => {
+        if (!confirm('Buat turnamen baru? Ekspor pekerjaan lama terlebih dahulu.')) return;
+        data=newStage();data.id='turnamen-baru';data.title='Turnamen Baru';
+        stages=[data];activeStage=0;show();saveDraft();
+    };
     function accept(obj) {
-        if (obj.schemaVersion !== 1 || !Array.isArray(obj.groups) || !obj.groups.length || obj.groups.some(g=>!g || !Array.isArray(g.matches) || !g.matches.length)) throw Error('Format JSON tidak valid.');
-        if (obj.format && !['swiss','single','double','group','roundrobin'].includes(obj.format)) throw Error('Format tidak didukung.');
-        data = obj;
-        show();
+        const list=Array.isArray(obj.stages)?obj.stages:[obj];
+        if(obj.schemaVersion!==1 || !list.length || list.some(s=>!s || !Array.isArray(s.groups) || !s.groups.length || s.groups.some(g=>!g || !Array.isArray(g.matches) || !g.matches.length) || (s.format && !['swiss','single','double','group','roundrobin'].includes(s.format)))) throw Error('Format JSON tidak valid.');
+        stages=list;activeStage=0;data=stages[0];data.id=obj.id;data.title=obj.title;show();
     }
     $('file').onchange = run(async () => accept(JSON.parse(await $('file').files[0].text())));
     $('load').onclick = run(async () => {
@@ -794,12 +869,19 @@
         if (!r.ok) throw Error('JSON tidak ditemukan.');
         accept(await r.json());
     });
+    function generateEmbed() {
+        const u=url();
+        const height=Math.max(250,Math.min(1200,Number($('height').value)||500));
+        $('embed').value=`<iframe src="${u.href.replace(/&/g,'&amp;')}" width="100%" height="${height}" style="border:0" loading="lazy"></iframe>`;
+    }
+    $('generateEmbed').onclick=run(generateEmbed);
     $('preview').onclick = run(() => {
         const u = url();
         const frame = $('frame');
         const height = Math.max(250, Math.min(1200, Number($('height').value) || 500));
         frame.style.height = `${height}px`;
         $('embed').value = `<iframe src="${u.href.replace(/&/g,'&amp;')}" width="100%" height="${height}" style="border:0" loading="lazy"></iframe>`;
+        u.searchParams.set('stage',String(activeStage+1));
         u.searchParams.set('previewOrigin', location.origin);
         frame.onload = () => frame.contentWindow.postMessage({type:'preview',data:sync()},u.origin);
         frame.src = u.href;
