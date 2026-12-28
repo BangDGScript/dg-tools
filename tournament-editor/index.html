@@ -22,7 +22,7 @@
     </style>
 </head>
 <body>
-    <h1>Tournament Editor V0.2</h1>
+    <h1>Tournament Editor V0.3</h1>
     <p>Ubah data, preview, lalu ekspor JSON ke repository viewer.</p>
     <label>URL viewer <input id="url" type="url"></label>
     <label>ID turnamen <input id="id" value="demo"></label>
@@ -31,6 +31,21 @@
     <button id="load">Muat dari viewer</button>
     <label>Import JSON <input id="file" type="file" accept=".json"></label>
     <label>Kelompok Swiss <select id="group"></select></label>
+    <label>Judul ronde / kelompok <input id="roundTitle"></label>
+    <label>Tanggal ronde <input id="roundDate" placeholder="14 Januari 2027"></label>
+    <details>
+        <summary>Database tim reusable</summary>
+        <label>Nama tim <input id="teamName"></label>
+        <label>Singkatan <input id="teamShort"></label>
+        <label>Negara <input id="teamCountry"></label>
+        <label>URL logo HTTPS <input id="teamLogo"></label>
+        <button id="addTeam">Tambah / perbarui tim</button>
+        <button id="loadTeams">Muat teams.json</button>
+        <button id="exportTeams">Export teams.json</button>
+        <label>Import database tim <input id="teamFile" type="file" accept=".json"></label>
+        <p id="teamCount"></p>
+    </details>
+    <p><button id="saveDraft">Simpan draft</button> <button id="restoreDraft">Pulihkan draft</button></p>
     <div id="matches"></div>
     <button id="preview">Preview</button>
     <button id="export">Export JSON</button>
@@ -425,6 +440,39 @@
 };
     let data = structuredClone(template);
     $('url').value = new URL('../tournament-viewer/', location.href).href;
+    let teams = [];
+    const draftKey = 'tournament-editor-v03-draft';
+    function currentGroup() {
+        return data.groups[Number($('group').value)];
+    }
+    function saveDraft() {
+        try {
+            data.id = $('id').value.trim();
+            data.title = $('title').value;
+            localStorage.setItem(draftKey, JSON.stringify({data, teams}));
+        } catch (err) {
+            $('status').textContent = 'Draft gagal disimpan: ' + err.message;
+        }
+    }
+    function updateTeams() {
+        $('teamCount').textContent = teams.length + ' tim tersedia';
+        rows();
+    }
+    function acceptTeams(obj) {
+        if (!Array.isArray(obj.teams) || obj.teams.some(t => !t || typeof t.name !== 'string' || !t.name.trim())) {
+            throw Error('Format database tim tidak valid.');
+        }
+        teams = obj.teams;
+        updateTeams();
+        saveDraft();
+    }
+    function download(obj, filename) {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(obj, null, 4)], {type:'application/json'}));
+        a.download = filename;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+    }
     function show() {
         $('id').value = data.id;
         $('title').value = data.title;
@@ -434,9 +482,38 @@
     function rows() {
         $('matches').replaceChildren();
         const group = data.groups[Number($('group').value)];
+        $('roundTitle').value = group.title || '';
+        $('roundDate').value = group.date || '';
         group.matches.forEach((m,i) => {
             const row = document.createElement('div');
             row.className = 'match';
+            for (const side of ['A', 'B']) {
+                const wrap = document.createElement('label');
+                wrap.textContent = 'Pilih tim ' + side;
+                const select = document.createElement('select');
+                select.append(new Option('Manual / pilih tim', ''));
+                teams.forEach((t, i) => select.append(new Option(t.name + (t.country ? ' · ' + t.country : ''), i)));
+                select.onchange = () => {
+                    if (select.value === '') return;
+                    const t = teams[Number(select.value)];
+                    m[side.toLowerCase()] = t.short || t.name;
+                    m['logo' + side] = t.logo || '';
+                    rows();
+                    saveDraft();
+                };
+                wrap.append(select);
+                row.append(wrap);
+            }
+            const statusWrap = document.createElement('label');
+            statusWrap.textContent = 'Status';
+            const status = document.createElement('select');
+            for (const [value, label] of [['','Otomatis'],['upcoming','Upcoming'],['live','Live'],['completed','Completed']]) {
+                status.append(new Option(label, value));
+            }
+            status.value = m.status || '';
+            status.onchange = () => { m.status = status.value; saveDraft(); };
+            statusWrap.append(status);
+            row.append(statusWrap);
             for (const [key,label] of Object.entries({a:'Tim A',b:'Tim B',sa:'Skor A',sb:'Skor B',bo:'Best of',time:'Jadwal',logoA:'URL logo A',logoB:'URL logo B'})) {
                 const wrap = document.createElement('label');
                 wrap.textContent = label;
@@ -445,7 +522,10 @@
                 input.type = numeric ? 'number' : 'text';
                 input.min = '0';
                 input.value = m[key] ?? '';
-                input.oninput = () => m[key] = numeric ? (input.value === '' ? null : Number(input.value)) : input.value;
+                input.oninput = () => {
+                    m[key] = numeric ? (input.value === '' ? null : Number(input.value)) : input.value;
+                    saveDraft();
+                };
                 wrap.append(input);
                 row.append(wrap);
             }
@@ -469,7 +549,39 @@
         return async () => { try { await fn(); } catch(e) { $('status').textContent = e.message; } };
     }
     $('group').onchange = rows;
-    $('new').onclick = () => { data = structuredClone(template); data.id = 'turnamen-baru'; data.title = 'Turnamen Baru'; show(); };
+    $('roundTitle').oninput = () => { currentGroup().title = $('roundTitle').value; saveDraft(); };
+    $('roundDate').oninput = () => { currentGroup().date = $('roundDate').value; saveDraft(); };
+    $('id').oninput = $('title').oninput = saveDraft;
+    $('saveDraft').onclick = () => { saveDraft(); };
+    $('restoreDraft').onclick = run(() => {
+        const raw = localStorage.getItem(draftKey);
+        if (!raw) throw Error('Belum ada draft.');
+        const draft = JSON.parse(raw);
+        accept(draft.data);
+        teams = draft.teams || [];
+        updateTeams();
+        $('status').textContent = 'Draft dipulihkan.';
+    });
+    $('addTeam').onclick = run(() => {
+        const name = $('teamName').value.trim();
+        if (!name) throw Error('Nama tim wajib diisi.');
+        const logo = $('teamLogo').value.trim();
+        if (logo && !/^https:\/\//i.test(logo)) throw Error('Gunakan URL logo HTTPS.');
+        const team = {name, short: $('teamShort').value.trim(), country: $('teamCountry').value.trim(), logo};
+        const index = teams.findIndex(t => t.name.toLowerCase() === name.toLowerCase());
+        if (index < 0) teams.push(team); else teams[index] = team;
+        updateTeams();
+        saveDraft();
+    });
+    $('loadTeams').onclick = run(async () => {
+        const base = $('url').value.replace(/index\.html$/, '').replace(/\/?$/, '/');
+        const r = await fetch(new URL('data/teams.json', base), {cache:'no-store'});
+        if (!r.ok) throw Error('Database tim tidak ditemukan.');
+        acceptTeams(await r.json());
+    });
+    $('teamFile').onchange = run(async () => acceptTeams(JSON.parse(await $('teamFile').files[0].text())));
+    $('exportTeams').onclick = () => download({schemaVersion:1, teams}, 'teams.json');
+    $('new').onclick = () => { data = structuredClone(template); data.id = 'turnamen-baru'; data.title = 'Turnamen Baru'; show(); saveDraft(); };
     function accept(obj) {
         if (obj.schemaVersion !== 1 || !Array.isArray(obj.groups) || obj.groups.length !== 9 || obj.groups.some((g,i) => g.record !== template.groups[i].record || !Array.isArray(g.matches) || g.matches.length !== template.groups[i].matches.length)) throw Error('Format JSON tidak sesuai template Swiss 16 tim.');
         data = obj;
