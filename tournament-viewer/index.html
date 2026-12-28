@@ -35,6 +35,7 @@
         .team.winner { font-weight: 700; }
         footer { background: white; }
         .standings {width:100%;border-collapse:collapse;background:white;margin-bottom:12px;font-size:12px;}
+        .standings caption {font-weight:700;text-align:left;padding:6px;background:white;}
         .standings th,.standings td {padding:6px;border-bottom:1px solid #e5e7eb;text-align:right;overflow-wrap:anywhere;}
         .standings th:first-child,.standings td:first-child {text-align:left;}
     </style>
@@ -43,6 +44,7 @@
 <main>
     <header>
         <h1 id="title">Swiss Stage</h1>
+        <select id="stage" aria-label="Stage" hidden></select>
         <button id="minus" aria-label="Zoom out">−</button>
         <span id="zoom">100%</span>
         <button id="plus" aria-label="Zoom in">+</button>
@@ -145,8 +147,24 @@
         }
         return [...table.values()].sort((a,b)=>b.w-a.w || (b.sf-b.sa)-(a.sf-a.sa) || b.sf-a.sf || a.name.localeCompare(b.name));
     }
+    const params=new URLSearchParams(location.search);
+    let tournament=null;
+    function renderTournament(obj) {
+        tournament=obj;
+        const list=Array.isArray(obj.stages)?obj.stages:[obj];
+        const index=Math.max(0,Math.min(list.length-1,(Number(params.get('stage'))||1)-1));
+        $('stage').replaceChildren(...list.map((s,i)=>new Option(s.stageName||`Stage ${i+1}`,i)));
+        $('stage').hidden=list.length<2 || params.has('stage');
+        $('stage').value=index;
+        render({...list[index],id:obj.id,title:obj.title});
+    }
+    $('stage').onchange=()=>{
+        const s=tournament.stages[Number($('stage').value)];
+        render({...s,id:tournament.id,title:tournament.title});
+        zoom(innerWidth<600?0.8:1);$('viewport').scrollTo(0,0);
+    };
     function render(data) {
-        $('title').textContent = data.title;
+        $('title').textContent = data.title + (data.stageName ? ' · '+data.stageName : '');
         const grouped = ['group','roundrobin'].includes(data.format);
         const elimination = ['single','double'].includes(data.format);
         const layout = {...positions};
@@ -179,6 +197,7 @@
             if (g.date) box.append(node('small', g.date, 'round-date'));
             if(grouped){
                 const table=node('table','','standings');
+                table.append(node('caption','Klasemen'));
                 const head=node('tr','');
                 for(const h of ['Tim','P','W','L','Diff']) head.append(node('th',h));
                 table.append(head);
@@ -196,7 +215,7 @@
                 const target = Math.floor(Number(m.bo || 1) / 2) + 1;
                 const completed = m.sa != null && m.sb != null && m.sa !== m.sb && Math.max(m.sa, m.sb) >= target;
                 const state = m.status || (completed ? 'completed' : 'upcoming');
-                score.append(node('small', ({live:'● LIVE', completed:'Completed', upcoming:'Upcoming'})[state] || '', state === 'live' ? 'live' : ''));
+                score.append(node('small', ({live:'● LIVE',completed:'Completed',upcoming:'Upcoming'})[state] || '', state === 'live' ? 'live' : ''));
                 const a = team(m.a, m.logoA);
                 const b = team(m.b, m.logoB);
                 if (state === 'completed' && m.sa != null && m.sb != null && m.sa !== m.sb) {
@@ -248,6 +267,7 @@
     $('reset').onclick = () => { zoom(1); $('viewport').scrollTo(0,0); };
     const full = new URL(location.href);
     full.searchParams.delete('previewOrigin');
+    full.searchParams.delete('lang');
     $('full').href = full.href;
     const viewport = $('viewport');
     const pointers = new Map();
@@ -291,7 +311,7 @@
     if (/^[a-z0-9-]+$/.test(id)) {
         fetch(`data/${id}.json`, {cache:'no-store'})
             .then(r => { if (!r.ok) throw Error(r.status); return r.json(); })
-            .then(data => { if (!previewReceived) { render(data); zoom(innerWidth < 600 ? 0.8 : 1); } })
+            .then(data => { if (!previewReceived) { renderTournament(data); zoom(innerWidth < 600 ? 0.8 : 1); } })
             .catch(err => { if (!previewReceived) $('status').textContent = 'Gagal memuat JSON: ' + err.message; });
     } else {
         $('status').textContent = 'ID tidak valid.';
@@ -301,7 +321,7 @@
     window.addEventListener('message', event => {
         if (parentOrigin && event.origin === parentOrigin && event.source === parent && event.data?.type === 'preview') {
             previewReceived = true;
-            render(event.data.data);
+            renderTournament(event.data.data);
             zoom(innerWidth < 600 ? 0.8 : 1);
         }
     });
