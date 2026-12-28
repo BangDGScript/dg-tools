@@ -31,9 +31,6 @@
             <input id="height" type="number" min="250" max="1200" value="500">
         </label>
         <label>ID turnamen <input id="id" value="demo"></label>
-        <label>Bahasa (uji parameter URL)
-            <select id="lang"><option>id</option><option>en</option></select>
-        </label>
         <label>Sandbox
             <select id="sandbox">
                 <option value="none">Tanpa sandbox</option>
@@ -60,7 +57,6 @@
             if (!/^[a-z0-9-]+$/.test(id)) return alert('ID tidak valid');
             const url = new URL('./', location.href);
             url.searchParams.set('id', id);
-            url.searchParams.set('lang', $('lang').value);
             const height = Math.max(250, Math.min(1200, Number($('height').value) || 500));
             $('article').style.width = `${Number($('width').value) + 24}px`;
             const frame = document.createElement('iframe');
