@@ -1,0 +1,101 @@
+{
+    "schemaVersion": 1,
+    "teams": [
+        {
+            "name": "Team 1",
+            "short": "Team 1",
+            "country": "",
+            "logo": ""
+        },
+        {
+            "name": "Team 2",
+            "short": "Team 2",
+            "country": "",
+            "logo": ""
+        },
+        {
+            "name": "Team 3",
+            "short": "Team 3",
+            "country": "",
+            "logo": ""
+        },
+        {
+            "name": "Team 4",
+            "short": "Team 4",
+            "country": "",
+            "logo": ""
+        },
+        {
+            "name": "Team 5",
+            "short": "Team 5",
+            "country": "",
+            "logo": ""
+        },
+        {
+            "name": "Team 6",
+            "short": "Team 6",
+            "country": "",
+            "logo": ""
+        },
+        {
+            "name": "Team 7",
+            "short": "Team 7",
+            "country": "",
+            "logo": ""
+        },
+        {
+            "name": "Team 8",
+            "short": "Team 8",
+            "country": "",
+            "logo": ""
+        },
+        {
+            "name": "Team 9",
+            "short": "Team 9",
+            "country": "",
+            "logo": ""
+        },
+        {
+            "name": "Team 10",
+            "short": "Team 10",
+            "country": "",
+            "logo": ""
+        },
+        {
+            "name": "Team 11",
+            "short": "Team 11",
+            "country": "",
+            "logo": ""
+        },
+        {
+            "name": "Team 12",
+            "short": "Team 12",
+            "country": "",
+            "logo": ""
+        },
+        {
+            "name": "Team 13",
+            "short": "Team 13",
+            "country": "",
+            "logo": ""
+        },
+        {
+            "name": "Team 14",
+            "short": "Team 14",
+            "country": "",
+            "logo": ""
+        },
+        {
+            "name": "Team 15",
+            "short": "Team 15",
+            "country": "",
+            "logo": ""
+        },
+        {
+            "name": "Team 16",
+            "short": "Team 16",
+            "country": "",
+            "logo": ""
+        }
+    ]
+}
