@@ -22,15 +22,18 @@
     </style>
 </head>
 <body>
-    <h1>Tournament Editor V0.3</h1>
+    <h1>Tournament Editor V0.4</h1>
     <p>Ubah data, preview, lalu ekspor JSON ke repository viewer.</p>
     <label>URL viewer <input id="url" type="url"></label>
     <label>ID turnamen <input id="id" value="demo"></label>
     <label>Judul <input id="title"></label>
+    <label>Format baru <select id="format"><option value="swiss">Swiss 16 tim</option><option value="single">Single Elimination</option><option value="double">Double Elimination</option></select></label>
+    <label>Peserta elimination <select id="count"><option>4</option><option>8</option><option selected>16</option><option>32</option></select></label>
+    <button id="advance">Terapkan jalur otomatis</button>
     <button id="new">Turnamen baru</button>
     <button id="load">Muat dari viewer</button>
     <label>Import JSON <input id="file" type="file" accept=".json"></label>
-    <label>Kelompok Swiss <select id="group"></select></label>
+    <label>Ronde / kelompok <select id="group"></select></label>
     <label>Judul ronde / kelompok <input id="roundTitle"></label>
     <label>Tanggal ronde <input id="roundDate" placeholder="14 Januari 2027"></label>
     <details>
@@ -438,10 +441,70 @@
         }
     ]
 };
+
+    function makeBracket(format, count) {
+        const groups = [];
+        const make = (id, sourceA = null, sourceB = null) => ({
+            id, a: '', b: '', sa: null, sb: null, bo: 3,
+            sourceA, sourceB, logoA: '', logoB: '', time: ''
+        });
+        const source = (id, result = 'winner') => ({id, result});
+        const upper = [];
+        for (let n = count / 2, r = 0; n >= 1; n /= 2, r++) {
+            const matches = Array.from({length:n}, (_, i) => make(`U${r+1}-${i+1}`,
+                r ? source(upper[r-1][2*i].id) : null,
+                r ? source(upper[r-1][2*i+1].id) : null));
+            upper.push(matches);
+            groups.push({record:`U${r+1}`, title: n === 1 ? (format === 'single' ? 'Final' : 'Upper Final') : `Upper Round ${r+1}`, matches});
+        }
+        if (format === 'double') {
+            let prev = upper[0].filter((_,i) => i % 2 === 0).map((m,i) => make(`L1-${i+1}`,source(m.id,'loser'),source(upper[0][2*i+1].id,'loser')));
+            groups.push({record:'L1',title:'Lower Round 1',matches:prev});
+            let k = 2;
+            for (let r=1; r<upper.length; r++) {
+                const incoming = upper[r];
+                prev = incoming.map((m,i) => make(`L${k}-${i+1}`,source(prev[i].id),source(incoming[incoming.length-1-i].id,'loser')));
+                groups.push({record:`L${k}`,title:`Lower Round ${k}`,matches:prev}); k++;
+                if (r < upper.length-1) {
+                    const old = prev;
+                    prev = old.filter((_,i)=>i%2===0).map((m,i)=>make(`L${k}-${i+1}`,source(m.id),source(old[2*i+1].id)));
+                    groups.push({record:`L${k}`,title:`Lower Round ${k}`,matches:prev}); k++;
+                }
+            }
+            groups.push({record:'GF',title:'Grand Final',matches:[make('GF-1',source(upper.at(-1)[0].id),source(prev[0].id))]});
+        }
+        return {schemaVersion:1,format,id:'turnamen-baru',title:'Turnamen Baru',groups};
+    }
+    function result(m) {
+        const target = Math.floor(Number(m.bo)/2)+1;
+        if (m.status === 'live' || m.status === 'upcoming' || ![m.sa,m.sb].every(x=>Number.isInteger(x)&&x>=0)) return null;
+        if (Math.max(m.sa,m.sb)!==target || Math.min(m.sa,m.sb)>=target) return null;
+        return m.sa>m.sb?'A':'B';
+    }
+    function advance(data) {
+        const seen = new Map();
+        for (const g of data.groups) for (const m of g.matches) {
+            let changed = false;
+            for (const side of ['A','B']) {
+                const s = m['source'+side];
+                if (!s || m['manual'+side]) continue;
+                const from = seen.get(s.id);
+                let winner = from && result(from);
+                if (winner && s.result==='loser') winner = winner==='A'?'B':'A';
+                const name = winner ? from[winner.toLowerCase()] || '' : '';
+                const logo = winner ? from['logo'+winner] || '' : '';
+                if ((m[side.toLowerCase()]||'')!==name || (m['logo'+side]||'')!==logo) changed = true;
+                m[side.toLowerCase()] = name; m['logo'+side] = logo;
+            }
+            if (changed) { m.sa=null; m.sb=null; m.status=''; }
+            if (m.id) seen.set(m.id,m);
+        }
+    }
+
     let data = structuredClone(template);
     $('url').value = new URL('../tournament-viewer/', location.href).href;
     let teams = [];
-    const draftKey = 'tournament-editor-v03-draft';
+    const draftKey = 'tournament-editor-v04-draft';
     function currentGroup() {
         return data.groups[Number($('group').value)];
     }
@@ -476,7 +539,7 @@
     function show() {
         $('id').value = data.id;
         $('title').value = data.title;
-        $('group').replaceChildren(...data.groups.map((g,i) => new Option(g.record,i)));
+        $('group').replaceChildren(...data.groups.map((g,i) => new Option(g.title || g.record,i)));
         rows();
     }
     function rows() {
@@ -487,6 +550,24 @@
         group.matches.forEach((m,i) => {
             const row = document.createElement('div');
             row.className = 'match';
+            if (m.id) row.append(document.createTextNode(m.id));
+            for (const side of ['A','B']) {
+                const src = m['source'+side];
+                if (!src) continue;
+                const label = document.createElement('label');
+                const check = document.createElement('input');
+                check.type = 'checkbox'; check.checked = !!m['manual'+side];
+                check.onchange = () => { m['manual'+side] = check.checked; saveDraft(); };
+                label.append(check, ` Manual ${side} (${src.result} ${src.id})`);
+                row.append(label);
+            }
+            const timeLabel = document.createElement('label');
+            timeLabel.textContent = 'Jam WIB';
+            const clock = document.createElement('input');
+            clock.type = 'time';
+            clock.value = /^\d{2}:\d{2} WIB$/.test(m.time||'') ? m.time.slice(0,5) : '';
+            clock.onchange = () => { m.time = clock.value ? clock.value+' WIB' : ''; rows(); saveDraft(); };
+            timeLabel.append(clock); row.append(timeLabel);
             for (const side of ['A', 'B']) {
                 const wrap = document.createElement('label');
                 wrap.textContent = 'Pilih tim ' + side;
@@ -554,7 +635,7 @@
     $('id').oninput = $('title').oninput = saveDraft;
     $('saveDraft').onclick = () => { saveDraft(); };
     $('restoreDraft').onclick = run(() => {
-        const raw = localStorage.getItem(draftKey);
+        const raw = localStorage.getItem(draftKey) || localStorage.getItem('tournament-editor-v03-draft');
         if (!raw) throw Error('Belum ada draft.');
         const draft = JSON.parse(raw);
         accept(draft.data);
@@ -581,9 +662,11 @@
     });
     $('teamFile').onchange = run(async () => acceptTeams(JSON.parse(await $('teamFile').files[0].text())));
     $('exportTeams').onclick = () => download({schemaVersion:1, teams}, 'teams.json');
-    $('new').onclick = () => { data = structuredClone(template); data.id = 'turnamen-baru'; data.title = 'Turnamen Baru'; show(); saveDraft(); };
+    $('advance').onclick = () => { advance(data); rows(); saveDraft(); $('status').textContent = 'Jalur diterapkan. Skor slot yang berubah direset.'; };
+    $('new').onclick = () => { if (!confirm('Buat turnamen baru? Ekspor pekerjaan lama terlebih dahulu.')) return; data = $('format').value === 'swiss' ? structuredClone(template) : makeBracket($('format').value, Number($('count').value)); data.id = 'turnamen-baru'; data.title = 'Turnamen Baru'; show(); saveDraft(); };
     function accept(obj) {
-        if (obj.schemaVersion !== 1 || !Array.isArray(obj.groups) || obj.groups.length !== 9 || obj.groups.some((g,i) => g.record !== template.groups[i].record || !Array.isArray(g.matches) || g.matches.length !== template.groups[i].matches.length)) throw Error('Format JSON tidak sesuai template Swiss 16 tim.');
+        if (obj.schemaVersion !== 1 || !Array.isArray(obj.groups) || !obj.groups.length || obj.groups.some(g=>!g || !Array.isArray(g.matches) || !g.matches.length)) throw Error('Format JSON tidak valid.');
+        if (obj.format && !['swiss','single','double'].includes(obj.format)) throw Error('Format tidak didukung.');
         data = obj;
         show();
     }
