@@ -28,13 +28,15 @@
     </style>
 </head>
 <body>
-    <h1>Tournament Editor V0.4.1</h1>
+    <h1>Tournament Editor V0.5</h1>
     <p>Ubah data, preview, lalu ekspor JSON ke repository viewer.</p>
     <label>URL viewer <input id="url" type="url"></label>
     <label>ID turnamen <input id="id" value="demo"></label>
     <label>Judul <input id="title"></label>
-    <label>Format baru <select id="format"><option value="swiss">Swiss 16 tim</option><option value="single">Single Elimination</option><option value="double">Double Elimination</option></select></label>
+    <label>Format baru <select id="format"><option value="swiss">Swiss 16 tim</option><option value="single">Single Elimination</option><option value="double">Double Elimination</option><option value="roundrobin">Round Robin</option><option value="group">Group Stage</option></select></label>
     <label>Peserta elimination <select id="count"><option>4</option><option>8</option><option selected>16</option><option>32</option></select></label>
+    <label>Jumlah grup <input id="groupCount" type="number" min="2" max="8" value="2"></label>
+    <label>Tim per grup / Round Robin <input id="groupSize" type="number" min="2" max="16" value="4"></label>
     <button id="advance">Terapkan jalur otomatis</button>
     <button id="new">Turnamen baru</button>
     <button id="load">Muat dari viewer</button>
@@ -52,6 +54,7 @@
         <button id="loadTeams">Muat teams.json</button>
         <button id="exportTeams">Export teams.json</button>
         <label>Import database tim <input id="teamFile" type="file" accept=".json"></label>
+        <label>Cari / edit tim <input id="teamSearch" placeholder="Cari nama atau singkatan"></label><select id="teamList" size="5" style="width:100%"></select><button id="deleteTeam">Hapus tim terpilih</button><img id="logoPreview" alt="Preview logo" style="display:none;width:48px;height:48px;object-fit:contain">
         <p id="teamCount">Database belum dimuat. Klik Muat teams.json atau import database.</p>
     </details>
     <p><button id="saveDraft">Simpan draft</button> <button id="restoreDraft">Pulihkan draft</button></p>
@@ -448,6 +451,43 @@
     ]
 };
 
+    function standings(group) {
+        const table = new Map();
+        for (const m of group.matches) {
+            for (const name of [m.a, m.b]) {
+                if (name && !table.has(name)) table.set(name, {name, p:0, w:0, l:0, sf:0, sa:0});
+            }
+            const target = Math.floor(Number(m.bo)/2)+1;
+            if (!m.a || !m.b || m.a === m.b || !Number.isInteger(m.bo) || m.bo < 1 || m.bo % 2 === 0 || ['live','upcoming'].includes(m.status)) continue;
+            if (![m.sa,m.sb].every(x=>Number.isInteger(x)&&x>=0) || Math.max(m.sa,m.sb)!==target || Math.min(m.sa,m.sb)>=target) continue;
+            const a=table.get(m.a), b=table.get(m.b);
+            a.p++; b.p++; a.sf+=m.sa; a.sa+=m.sb; b.sf+=m.sb; b.sa+=m.sa;
+            if(m.sa>m.sb){a.w++; b.l++;}else{b.w++; a.l++;}
+        }
+        return [...table.values()].sort((a,b)=>b.w-a.w || (b.sf-b.sa)-(a.sf-a.sa) || b.sf-a.sf || a.name.localeCompare(b.name));
+    }
+    function makeGroups(format, count, size) {
+        const groups = [];
+        for (let g=0; g<count; g++) {
+            const matches=[];
+            for(let a=0;a<size;a++) for(let b=a+1;b<size;b++) {
+                matches.push({id:`G${g+1}-${a+1}-${b+1}`, slotA:a, slotB:b,
+                    a:`Team ${g*size+a+1}`, b:`Team ${g*size+b+1}`,
+                    logoA:'',logoB:'',sa:null,sb:null,bo:3,time:''});
+            }
+            groups.push({record:`G${g+1}`,title:format==='group'?`Group ${g+1}`:'Round Robin',matches});
+        }
+        return {schemaVersion:1,format,id:'turnamen-baru',title:'Turnamen Baru',groups};
+    }
+    function editTeam(group, match, side, name, logo) {
+        const slot=match['slot'+side];
+        for(const m of group.matches) for(const s of ['A','B']) {
+            if ((m===match && s===side) || (slot!=null && m['slot'+s]===slot)) {
+                if(m[s.toLowerCase()]!==name){m.sa=null;m.sb=null;m.status='';}
+                m[s.toLowerCase()]=name; m['logo'+s]=logo;
+            }
+        }
+    }
     function makeBracket(format, count) {
         const groups = [];
         const make = (id, sourceA = null, sourceB = null) => ({
@@ -523,7 +563,32 @@
             $('status').textContent = 'Draft gagal disimpan: ' + err.message;
         }
     }
+    let editingTeam = null;
+    function listTeams() {
+        const q=$('teamSearch').value.toLowerCase();
+        $('teamList').replaceChildren(...teams.map((t,i)=>({t,i})).filter(({t})=>[t.name,t.short,t.country].some(x=>String(x||'').toLowerCase().includes(q))).map(({t,i})=>new Option(t.name,i)));
+        $('teamList').selectedIndex=-1;
+    }
+    $('teamSearch').oninput=listTeams;
+    $('teamLogo').oninput=()=>{
+        const img=$('logoPreview'), src=$('teamLogo').value;
+        img.style.display=/^https:\/\//i.test(src)?'block':'none';
+        if(img.style.display==='block') img.src=src; else img.removeAttribute('src');
+    };
+    $('teamList').onchange=()=>{
+        if($('teamList').value==='') return;
+        editingTeam=Number($('teamList').value);
+        const t=teams[editingTeam];
+        for(const [id,key] of [['teamName','name'],['teamShort','short'],['teamCountry','country'],['teamLogo','logo']]) $(id).value=t[key]||'';
+        $('teamLogo').oninput();
+    };
+    $('deleteTeam').onclick=()=>{
+        if($('teamList').value==='' || !confirm('Hapus tim dari database?')) return;
+        teams.splice(Number($('teamList').value),1); editingTeam=null; updateTeams(); saveDraft();
+    };
     function updateTeams() {
+        editingTeam=null;
+        listTeams();
         $('teamCount').textContent = teams.length + ' tim tersedia';
         rows();
     }
@@ -553,6 +618,11 @@
         const group = data.groups[Number($('group').value)];
         $('roundTitle').value = group.title || '';
         $('roundDate').value = group.date || '';
+        if(['group','roundrobin'].includes(data.format)) {
+            const info=document.createElement('p');
+            info.textContent='Nama/logo berlaku untuk seluruh pertandingan slot tim yang sama. Klasemen dihitung di Preview.';
+            $('matches').append(info);
+        }
         group.matches.forEach((m,i) => {
             const row = document.createElement('div');
             row.className = 'match';
@@ -596,8 +666,7 @@
                 select.onchange = () => {
                     if (select.value === '') return;
                     const t = teams[Number(select.value)];
-                    m[nameKey] = t.short || t.name;
-                    m[logoKey] = t.logo || '';
+                    editTeam(group,m,side,t.short || t.name,t.logo || '');
                     rows();
                     saveDraft();
                 };
@@ -619,10 +688,13 @@
                     input.placeholder = placeholder;
                     input.value = m[key] ?? '';
                     input.oninput = () => {
-                        m[key] = input.value;
+                        if (m['slot'+side]!=null) {
+                            editTeam(group,m,side,key===nameKey?input.value:m[nameKey],key===logoKey?input.value:m[logoKey]);
+                        } else m[key] = input.value;
                         syncSelection();
                         saveDraft();
                     };
+                    input.onchange = () => { if(m['slot'+side]!=null) rows(); };
                     field.append(input);
                     manual.append(field);
                 }
@@ -694,7 +766,7 @@
         const logo = $('teamLogo').value.trim();
         if (logo && !/^https:\/\//i.test(logo)) throw Error('Gunakan URL logo HTTPS.');
         const team = {name, short: $('teamShort').value.trim(), country: $('teamCountry').value.trim(), logo};
-        const index = teams.findIndex(t => t.name.toLowerCase() === name.toLowerCase());
+        const index = editingTeam ?? teams.findIndex(t => t.name.toLowerCase() === name.toLowerCase());
         if (index < 0) teams.push(team); else teams[index] = team;
         updateTeams();
         saveDraft();
@@ -708,10 +780,10 @@
     $('teamFile').onchange = run(async () => acceptTeams(JSON.parse(await $('teamFile').files[0].text())));
     $('exportTeams').onclick = () => download({schemaVersion:1, teams}, 'teams.json');
     $('advance').onclick = () => { advance(data); rows(); saveDraft(); $('status').textContent = 'Jalur diterapkan. Skor slot yang berubah direset.'; };
-    $('new').onclick = () => { if (!confirm('Buat turnamen baru? Ekspor pekerjaan lama terlebih dahulu.')) return; data = $('format').value === 'swiss' ? structuredClone(template) : makeBracket($('format').value, Number($('count').value)); data.id = 'turnamen-baru'; data.title = 'Turnamen Baru'; show(); saveDraft(); };
+    $('new').onclick = () => { if (!confirm('Buat turnamen baru? Ekspor pekerjaan lama terlebih dahulu.')) return; const format=$('format').value; if(['group','roundrobin'].includes(format)){ data=makeGroups(format,format==='group'?Math.max(2,Math.min(8,Math.floor(Number($('groupCount').value)||2))):1,Math.max(2,Math.min(16,Math.floor(Number($('groupSize').value)||4)))); } else data = format === 'swiss' ? structuredClone(template) : makeBracket($('format').value, Number($('count').value)); data.id = 'turnamen-baru'; data.title = 'Turnamen Baru'; show(); saveDraft(); };
     function accept(obj) {
         if (obj.schemaVersion !== 1 || !Array.isArray(obj.groups) || !obj.groups.length || obj.groups.some(g=>!g || !Array.isArray(g.matches) || !g.matches.length)) throw Error('Format JSON tidak valid.');
-        if (obj.format && !['swiss','single','double'].includes(obj.format)) throw Error('Format tidak didukung.');
+        if (obj.format && !['swiss','single','double','group','roundrobin'].includes(obj.format)) throw Error('Format tidak didukung.');
         data = obj;
         show();
     }
@@ -743,6 +815,16 @@
         $('status').textContent = 'Upload JSON ke folder data/ pada viewer.';
     });
     show();
+    (async()=>{
+        try {
+            const raw=localStorage.getItem(draftKey);
+            if(raw && Array.isArray(JSON.parse(raw).teams) && JSON.parse(raw).teams.length){teams=JSON.parse(raw).teams;updateTeams();return;}
+            const r=await fetch(new URL('data/teams.json',$('url').value),{cache:'no-store'});
+            if(!r.ok) return;
+            const obj=await r.json();
+            if(!teams.length && Array.isArray(obj.teams) && obj.teams.every(t=>t && typeof t.name==='string')) {teams=obj.teams;updateTeams();}
+        }catch(e){$('teamCount').textContent='Auto-load gagal. Muat database secara manual.';}
+    })();
 </script>
 </body>
 </html>
