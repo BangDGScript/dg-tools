@@ -1,0 +1,498 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Tournament Editor</title>
+    <style>
+        * { box-sizing: border-box; }
+        body { font: 14px system-ui; margin: 20px auto; max-width: 1100px; padding: 0 12px; }
+        input, button, select { font: inherit; padding: 8px; max-width: 100%; }
+        label { display: block; margin: 8px 0; }
+        label > input { width: 100%; }
+        .match { display: grid; grid-template-columns: repeat(auto-fit,minmax(110px,1fr)); gap: 6px; border-bottom: 1px solid #ddd; padding: 6px 0; }
+        iframe { width: 100%; height: 500px; border: 0; }
+        textarea { width: 100%; height: 100px; }
+    </style>
+</head>
+<body>
+    <h1>Tournament Editor V0.1</h1>
+    <p>Ubah data, preview, lalu ekspor JSON ke repository viewer.</p>
+    <label>URL viewer <input id="url" type="url"></label>
+    <label>ID turnamen <input id="id" value="demo"></label>
+    <label>Judul <input id="title"></label>
+    <button id="new">Turnamen baru</button>
+    <button id="load">Muat dari viewer</button>
+    <label>Import JSON <input id="file" type="file" accept=".json"></label>
+    <label>Kelompok Swiss <select id="group"></select></label>
+    <div id="matches"></div>
+    <button id="preview">Preview</button>
+    <button id="export">Export JSON</button>
+    <p id="status" role="status"></p>
+    <iframe id="frame" title="Preview bracket"></iframe>
+    <label>Kode embed <textarea id="embed" readonly></textarea></label>
+<script>
+    const $ = id => document.getElementById(id);
+    const template = {
+    "schemaVersion": 1,
+    "id": "demo-2",
+    "title": "Swiss Stage Demo 2",
+    "groups": [
+        {
+            "record": "0-0",
+            "matches": [
+                {
+                    "a": "Team 1",
+                    "b": "Team 2",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "Team 3",
+                    "b": "Team 4",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "Team 5",
+                    "b": "Team 6",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "Team 7",
+                    "b": "Team 8",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "Team 9",
+                    "b": "Team 10",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "Team 11",
+                    "b": "Team 12",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "Team 13",
+                    "b": "Team 14",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "Team 15",
+                    "b": "Team 16",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        },
+        {
+            "record": "1-0",
+            "matches": [
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        },
+        {
+            "record": "0-1",
+            "matches": [
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        },
+        {
+            "record": "2-0",
+            "matches": [
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        },
+        {
+            "record": "1-1",
+            "matches": [
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        },
+        {
+            "record": "0-2",
+            "matches": [
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        },
+        {
+            "record": "2-1",
+            "matches": [
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        },
+        {
+            "record": "1-2",
+            "matches": [
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        },
+        {
+            "record": "2-2",
+            "matches": [
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        }
+    ]
+};
+    let data = structuredClone(template);
+    $('url').value = new URL('../tournament-viewer/', location.href).href;
+    function show() {
+        $('id').value = data.id;
+        $('title').value = data.title;
+        $('group').replaceChildren(...data.groups.map((g,i) => new Option(g.record,i)));
+        rows();
+    }
+    function rows() {
+        $('matches').replaceChildren();
+        const group = data.groups[Number($('group').value)];
+        group.matches.forEach((m,i) => {
+            const row = document.createElement('div');
+            row.className = 'match';
+            for (const [key,label] of Object.entries({a:'Tim A',b:'Tim B',sa:'Skor A',sb:'Skor B',bo:'Best of',time:'Jadwal',logoA:'URL logo A',logoB:'URL logo B'})) {
+                const wrap = document.createElement('label');
+                wrap.textContent = label;
+                const input = document.createElement('input');
+                const numeric = ['sa','sb','bo'].includes(key);
+                input.type = numeric ? 'number' : 'text';
+                input.min = '0';
+                input.value = m[key] ?? '';
+                input.oninput = () => m[key] = numeric ? (input.value === '' ? null : Number(input.value)) : input.value;
+                wrap.append(input);
+                row.append(wrap);
+            }
+            $('matches').append(row);
+        });
+    }
+    function sync() {
+        data.id = $('id').value.trim();
+        data.title = $('title').value.trim();
+        if (!/^[a-z0-9-]+$/.test(data.id)) throw Error('ID hanya huruf kecil, angka, dan tanda hubung.');
+        return data;
+    }
+    function url() {
+        const u = new URL($('url').value);
+        if (!['https:','http:'].includes(u.protocol)) throw Error('URL viewer tidak valid.');
+        u.search = '';
+        u.searchParams.set('id', sync().id);
+        return u;
+    }
+    function run(fn) {
+        return async () => { try { await fn(); } catch(e) { $('status').textContent = e.message; } };
+    }
+    $('group').onchange = rows;
+    $('new').onclick = () => { data = structuredClone(template); data.id = 'turnamen-baru'; data.title = 'Turnamen Baru'; show(); };
+    function accept(obj) {
+        if (obj.schemaVersion !== 1 || !Array.isArray(obj.groups) || obj.groups.length !== 9 || obj.groups.some((g,i) => g.record !== template.groups[i].record || !Array.isArray(g.matches) || g.matches.length !== template.groups[i].matches.length)) throw Error('Format JSON tidak sesuai template Swiss 16 tim.');
+        data = obj;
+        show();
+    }
+    $('file').onchange = run(async () => accept(JSON.parse(await $('file').files[0].text())));
+    $('load').onclick = run(async () => {
+        const u = new URL('data/' + sync().id + '.json', $('url').value.replace(/index\.html$/, '').replace(/\/?$/, '/'));
+        const r = await fetch(u, {cache:'no-store'});
+        if (!r.ok) throw Error('JSON tidak ditemukan.');
+        accept(await r.json());
+    });
+    $('preview').onclick = run(() => {
+        const u = url();
+        const frame = $('frame');
+        $('embed').value = `<iframe src="${u.href.replace(/&/g,'&amp;')}" width="100%" height="500" style="border:0" loading="lazy"></iframe>`;
+        u.searchParams.set('previewOrigin', location.origin);
+        frame.onload = () => frame.contentWindow.postMessage({type:'preview',data:sync()},u.origin);
+        frame.src = u.href;
+        $('status').textContent = 'Preview lokal; perubahan belum dipublikasikan.';
+    });
+    $('export').onclick = run(() => {
+        const blob = new Blob([JSON.stringify(sync(),null,4)], {type:'application/json'});
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = data.id + '.json';
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href),1000);
+        $('status').textContent = 'Upload JSON ke folder data/ pada viewer.';
+    });
+    show();
+</script>
+</body>
+</html>
