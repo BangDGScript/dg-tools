@@ -34,6 +34,9 @@
         .team.loser { color: #9ca3af; }
         .team.winner { font-weight: 700; }
         footer { background: white; }
+        .standings {width:100%;border-collapse:collapse;background:white;margin-bottom:12px;font-size:12px;}
+        .standings th,.standings td {padding:6px;border-bottom:1px solid #e5e7eb;text-align:right;overflow-wrap:anywhere;}
+        .standings th:first-child,.standings td:first-child {text-align:left;}
     </style>
 </head>
 <body>
@@ -127,8 +130,24 @@
         el.append(document.createTextNode(name || 'TBD'));
         return el;
     }
+    function standings(group) {
+        const table = new Map();
+        for (const m of group.matches) {
+            for (const name of [m.a, m.b]) {
+                if (name && !table.has(name)) table.set(name, {name, p:0, w:0, l:0, sf:0, sa:0});
+            }
+            const target = Math.floor(Number(m.bo)/2)+1;
+            if (!m.a || !m.b || m.a === m.b || !Number.isInteger(m.bo) || m.bo < 1 || m.bo % 2 === 0 || ['live','upcoming'].includes(m.status)) continue;
+            if (![m.sa,m.sb].every(x=>Number.isInteger(x)&&x>=0) || Math.max(m.sa,m.sb)!==target || Math.min(m.sa,m.sb)>=target) continue;
+            const a=table.get(m.a), b=table.get(m.b);
+            a.p++; b.p++; a.sf+=m.sa; a.sa+=m.sb; b.sf+=m.sb; b.sa+=m.sa;
+            if(m.sa>m.sb){a.w++; b.l++;}else{b.w++; a.l++;}
+        }
+        return [...table.values()].sort((a,b)=>b.w-a.w || (b.sf-b.sa)-(a.sf-a.sa) || b.sf-a.sf || a.name.localeCompare(b.name));
+    }
     function render(data) {
         $('title').textContent = data.title;
+        const grouped = ['group','roundrobin'].includes(data.format);
         const elimination = ['single','double'].includes(data.format);
         const layout = {...positions};
         if (elimination) {
@@ -139,8 +158,9 @@
             lower.forEach((g,i)=>layout[g.record]=[20+i*286, topHeight+60]);
             layout.GF=[20+Math.max(upper.length,lower.length)*286,topHeight/2];
         }
-        boardWidth = elimination ? Math.max(...data.groups.map(g=>layout[g.record][0]+264)) : 1420;
-        boardHeight = elimination ? Math.max(...data.groups.map(g=>layout[g.record][1]+g.matches.length*100+100)) : 1080;
+        if(grouped) data.groups.forEach((g,i)=>layout[g.record]=[20+i*410,20]);
+        boardWidth = grouped ? data.groups.length*410+20 : elimination ? Math.max(...data.groups.map(g=>layout[g.record][0]+264)) : 1420;
+        boardHeight = grouped ? Math.max(...data.groups.map(g=>g.matches.length*100+standings(g).length*35+180)) : elimination ? Math.max(...data.groups.map(g=>layout[g.record][1]+g.matches.length*100+100)) : 1080;
         $('board').style.width = boardWidth+'px';
         $('board').style.height = boardHeight+'px';
         $('board').replaceChildren();
@@ -154,8 +174,21 @@
             const box = node('section', '', 'group');
             box.style.left = `${x}px`;
             box.style.top = `${y}px`;
-            box.append(node('h2', elimination ? g.title || g.record : (g.title ? `${g.title} · ${g.record}` : `SWISS STAGE ${g.record}`)));
+            if(grouped) box.style.width='390px';
+            box.append(node('h2', elimination || grouped ? g.title || g.record : (g.title ? `${g.title} · ${g.record}` : `SWISS STAGE ${g.record}`)));
             if (g.date) box.append(node('small', g.date, 'round-date'));
+            if(grouped){
+                const table=node('table','','standings');
+                const head=node('tr','');
+                for(const h of ['Tim','P','W','L','Diff']) head.append(node('th',h));
+                table.append(head);
+                for(const t of standings(g)){
+                    const tr=node('tr','');
+                    for(const value of [t.name,t.p,t.w,t.l,t.sf-t.sa]) tr.append(node('td',String(value)));
+                    table.append(tr);
+                }
+                box.append(table);
+            }
             for (const m of g.matches) {
                 const row = node('div', '', 'match');
                 const score = node('strong', `${m.sa ?? '–'} : ${m.sb ?? '–'}`);
@@ -197,7 +230,7 @@
                 svg.append(path);
             }
         }
-        for (const [a,b] of elimination ? [] : edges) {
+        for (const [a,b] of elimination || grouped ? [] : edges) {
             const [x,y] = positions[a];
             const [u,w] = positions[b];
             const path = document.createElementNS(svg.namespaceURI,'path');
