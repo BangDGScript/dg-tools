@@ -1,0 +1,382 @@
+{
+    "schemaVersion": 1,
+    "id": "demo",
+    "title": "Swiss Stage Demo",
+    "groups": [
+        {
+            "record": "0-0",
+            "matches": [
+                {
+                    "a": "Team 1",
+                    "b": "Team 2",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "Team 3",
+                    "b": "Team 4",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "Team 5",
+                    "b": "Team 6",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "Team 7",
+                    "b": "Team 8",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "Team 9",
+                    "b": "Team 10",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "Team 11",
+                    "b": "Team 12",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "Team 13",
+                    "b": "Team 14",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "Team 15",
+                    "b": "Team 16",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        },
+        {
+            "record": "1-0",
+            "matches": [
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        },
+        {
+            "record": "0-1",
+            "matches": [
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        },
+        {
+            "record": "2-0",
+            "matches": [
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        },
+        {
+            "record": "1-1",
+            "matches": [
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 1,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        },
+        {
+            "record": "0-2",
+            "matches": [
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        },
+        {
+            "record": "2-1",
+            "matches": [
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        },
+        {
+            "record": "1-2",
+            "matches": [
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        },
+        {
+            "record": "2-2",
+            "matches": [
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                },
+                {
+                    "a": "TBD",
+                    "b": "TBD",
+                    "sa": null,
+                    "sb": null,
+                    "time": "",
+                    "bo": 3,
+                    "logoA": "",
+                    "logoB": ""
+                }
+            ]
+        }
+    ]
+}
