@@ -132,7 +132,41 @@
         el.append(document.createTextNode(name || 'TBD'));
         return el;
     }
+    // Derive Swiss records from valid results in chronological record groups.
+    function swissState(stage) {
+        const teams = new Map(), warnings = [], pools = new Map();
+        const groups = [...stage.groups].sort((a,b)=>sum(a.record)-sum(b.record));
+        function sum(record) { return record.split('-').map(Number).reduce((a,b)=>a+b,0); }
+        const name = n => typeof n === 'string' && n.trim() && n.trim() !== 'TBD' ? n.trim() : '';
+        const first = groups.find(g=>g.record==='0-0');
+        for (const m of first?.matches || []) for (const side of ['A','B']) {
+            const n = name(m[side.toLowerCase()]);
+            if (!n) continue;
+            if (teams.has(n)) warnings.push('Peserta awal duplikat: '+n);
+            else teams.set(n,{name:n,logo:m['logo'+side]||'',w:0,l:0});
+        }
+        for (const g of groups) {
+            const eligible = [...teams.values()].filter(t=>t.w+'-'+t.l===g.record && t.w<3 && t.l<3);
+            pools.set(g.record,eligible.map(t=>({...t})));
+            const allowed = new Set(eligible.map(t=>t.name)), used = new Set();
+            for (const m of g.matches) {
+                const a=name(m.a), b=name(m.b);
+                const valid = [a,b].filter(Boolean).every(n=>allowed.has(n)&&!used.has(n)) && (!a || a!==b);
+                if (!valid) { warnings.push(g.record+': pairing tidak valid ('+a+' / '+b+')'); continue; }
+                if(a) used.add(a); if(b) used.add(b);
+                if (!a || !b || ['live','upcoming'].includes(m.status)) continue;
+                const target = Math.floor(m.bo/2)+1;
+                if (!Number.isInteger(m.bo)||m.bo<1||m.bo%2===0 || ![m.sa,m.sb].every(x=>Number.isInteger(x)&&x>=0) || Math.max(m.sa,m.sb)!==target || Math.min(m.sa,m.sb)>=target) continue;
+                const winner=teams.get(m.sa>m.sb?a:b), loser=teams.get(m.sa>m.sb?b:a);
+                winner.w++; loser.l++;
+            }
+        }
+        return {teams:[...teams.values()],pools,warnings};
+    }
+    function isSwiss(stage) { return stage.format==='swiss' || (!stage.format && stage.groups.some(g=>g.record==='0-0')); }
     function standings(group) {
+        const rules = group.rules || {};
+        const points = t => t.w * (rules.win ?? 3) + t.l * (rules.loss ?? 0);
         const table = new Map();
         for (const m of group.matches) {
             for (const name of [m.a, m.b]) {
@@ -145,7 +179,13 @@
             a.p++; b.p++; a.sf+=m.sa; a.sa+=m.sb; b.sf+=m.sb; b.sa+=m.sa;
             if(m.sa>m.sb){a.w++; b.l++;}else{b.w++; a.l++;}
         }
-        return [...table.values()].sort((a,b)=>b.w-a.w || (b.sf-b.sa)-(a.sf-a.sa) || b.sf-a.sf || a.name.localeCompare(b.name));
+        const metrics = {wins:t=>t.w, diff:t=>t.sf-t.sa, games:t=>t.sf, points};
+        const order = rules.mode === 'points' ? ['points'] : ['wins'];
+        order.push(...(rules.tie === 'games' ? ['games','diff'] : ['diff','games']));
+        return [...table.values()].map(t=>({...t,points:points(t)})).sort((a,b)=>{
+            for(const key of order) { const delta=metrics[key](b)-metrics[key](a); if(delta) return delta; }
+            return a.name.localeCompare(b.name);
+        });
     }
     const params=new URLSearchParams(location.search);
     let tournament=null;
@@ -175,6 +215,7 @@
             upper.forEach((g,i)=>layout[g.record]=[20+i*286, 20+(topHeight-g.matches.length*90)/2]);
             lower.forEach((g,i)=>layout[g.record]=[20+i*286, topHeight+60]);
             layout.GF=[20+Math.max(upper.length,lower.length)*286,topHeight/2];
+            layout.GFR=[layout.GF[0]+286,layout.GF[1]];
         }
         if(grouped) data.groups.forEach((g,i)=>layout[g.record]=[20+i*410,20]);
         boardWidth = grouped ? data.groups.length*410+20 : elimination ? Math.max(...data.groups.map(g=>layout[g.record][0]+264)) : 1420;
@@ -186,6 +227,23 @@
         svg.setAttribute('width', boardWidth);
         svg.setAttribute('height', boardHeight);
         $('board').append(svg);
+        if(isSwiss(data)) {
+            const state=swissState(data);
+            const summary=node('section','','group');
+            summary.style.left='1450px'; summary.style.top='20px';
+            for(const [label,filter] of [['Qualified',t=>t.w===3],['Eliminated',t=>t.l===3]]) {
+                const list=state.teams.filter(filter);
+                summary.append(node('h2',label+' ('+list.length+')'));
+                for(const t of list) {
+                    const item=node('div',t.name+' · '+t.w+'-'+t.l,'match');
+                    item.style.display='block';item.style.minHeight='0';summary.append(item);
+                }
+                if(!list.length) summary.append(node('p','—'));
+            }
+            $('board').append(summary);
+            boardWidth=1720; $('board').style.width=boardWidth+'px';
+            svg.setAttribute('width',boardWidth);
+        }
         for (const g of data.groups) {
             if (!layout[g.record]) continue;
             const [x,y] = layout[g.record];
@@ -194,16 +252,17 @@
             box.style.top = `${y}px`;
             if(grouped) box.style.width='390px';
             box.append(node('h2', elimination || grouped ? g.title || g.record : (g.title ? `${g.title} · ${g.record}` : `SWISS STAGE ${g.record}`)));
+            if(g.record==='GFR') { const final=data.groups.find(x=>x.record==='GF')?.matches[0]; const target=Math.floor(Number(final?.bo)/2)+1; const needed=final && !['live','upcoming'].includes(final.status) && final.sb===target && final.sa!=null && final.sa<target; box.append(node('small',needed?'Reset diperlukan':'Hanya dimainkan jika Lower Bracket menang Grand Final','round-date')); }
             if (g.date) box.append(node('small', g.date, 'round-date'));
             if(grouped){
                 const table=node('table','','standings');
                 table.append(node('caption','Klasemen'));
                 const head=node('tr','');
-                for(const h of ['Tim','P','W','L','Diff']) head.append(node('th',h));
+                for(const h of ['Tim','P','W','L','Diff',...(g.rules?.mode==='points'?['Pts']:[])]) head.append(node('th',h));
                 table.append(head);
                 for(const t of standings(g)){
                     const tr=node('tr','');
-                    for(const value of [t.name,t.p,t.w,t.l,t.sf-t.sa]) tr.append(node('td',String(value)));
+                    for(const value of [t.name,t.p,t.w,t.l,t.sf-t.sa,...(g.rules?.mode==='points'?[t.points]:[])]) tr.append(node('td',String(value)));
                     table.append(tr);
                 }
                 box.append(table);
