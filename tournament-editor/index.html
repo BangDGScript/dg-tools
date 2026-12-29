@@ -32,7 +32,7 @@
     </style>
 </head>
 <body>
-    <h1>Tournament Manager V0.12 (Manual Publishing)</h1>
+    <h1>Tournament Manager V0.13 (Manual Publishing)</h1>
     <section id="dashboard">
         <p>Cari turnamen yang telah dipublikasikan atau lanjutkan draft lokal.</p>
         <div class="dashboard-actions">
@@ -40,6 +40,7 @@
             <button id="dashRefresh">Muat ulang daftar</button>
         </div>
         <label>Cari turnamen <input id="dashSearch" placeholder="Nama atau ID turnamen"></label>
+        <div class="dashboard-card"><strong>Pemulihan draft lokal</strong><p id="backupInfo"></p><button id="recoverPrevious">Pulihkan cadangan terakhir</button> <button id="downloadSaved">Download draft tersimpan</button></div>
         <p id="dashStatus" role="status"></p>
         <div id="dashList"></div>
         <div class="dashboard-card">
@@ -119,7 +120,8 @@
         <label>Cari / edit tim <input id="teamSearch" placeholder="Cari nama atau singkatan"></label><select id="teamList" size="5" style="width:100%"></select><button id="deleteTeam">Hapus tim terpilih</button><img id="logoPreview" alt="Preview logo" style="display:none;width:48px;height:48px;object-fit:contain">
         <p id="teamCount">Database belum dimuat. Klik Muat teams.json atau import database.</p>
     </details>
-    <p><button id="saveDraft">Simpan draft</button> <button id="restoreDraft">Pulihkan draft</button></p>
+    <p><button id="saveDraft">Simpan draft</button> <button id="restoreDraft">Pulihkan draft</button> <button id="downloadDraft">Download draft JSON</button></p>
+    <p id="draftInfo" role="status"></p>
     <section id="swissInfo" hidden style="background:white;padding:12px;border-radius:8px;margin:12px 0"></section>
     <div id="matches"></div>
     <button id="preview">Preview</button>
@@ -745,7 +747,29 @@
     function currentGroup() {
         return data.groups[Number($('group').value)];
     }
+    const backupKey = draftKey + '-previous';
     let draftSaveFailed = false;
+    function draftLabel(draft) {
+        if (!draft?.data) return 'Belum tersedia.';
+        const time = draft.savedAt ? new Date(draft.savedAt).toLocaleString('id-ID', {timeZone:'Asia/Jakarta'}) + ' WIB' : 'waktu tidak tercatat';
+        return (draft.data.title || draft.data.id || 'Draft') + ' · ' + time;
+    }
+    function readDraft(key) {
+        try { return JSON.parse(localStorage.getItem(key) || 'null'); }
+        catch { return null; }
+    }
+    function refreshBackupInfo() {
+        const previous = readDraft(backupKey);
+        $('backupInfo').textContent = draftLabel(previous);
+        $('recoverPrevious').disabled = !previous?.data;
+        $('downloadSaved').disabled = !readDraft(draftKey)?.data;
+    }
+    function restoreSnapshot(snapshot) {
+        if (!snapshot?.data) throw Error('Draft tidak tersedia.');
+        accept(snapshot.data, true);
+        if (Array.isArray(snapshot.teams)) { teams = snapshot.teams; updateTeams(); }
+        enterEditor();
+    }
     window.addEventListener("beforeunload", event => {
         if (draftSaveFailed) { event.preventDefault(); event.returnValue = ""; }
     });
@@ -753,7 +777,14 @@
         try {
             data.id = $('id').value.trim();
             data.title = $('title').value;
-            localStorage.setItem(draftKey, JSON.stringify({data:pack(), teams}));
+            const payload = pack();
+            const old = readDraft(draftKey);
+            if (old?.data && old.data.id !== payload.id) {
+                localStorage.setItem(backupKey, JSON.stringify(old));
+            }
+            const snapshot = {data:payload, teams, savedAt:Date.now()};
+            localStorage.setItem(draftKey, JSON.stringify(snapshot));
+            $('draftInfo').textContent = 'Draft lokal tersimpan: ' + draftLabel(snapshot);
             draftSaveFailed = false;
             refreshSwiss();
         } catch (err) {
@@ -987,9 +1018,8 @@
         const raw = localStorage.getItem(draftKey) || localStorage.getItem('tournament-editor-v03-draft');
         if (!raw) throw Error('Belum ada draft.');
         const draft = JSON.parse(raw);
-        accept(draft.data);
-        teams = draft.teams || [];
-        updateTeams();
+        if (!confirm('Pulihkan draft tersimpan? Perubahan aktif dapat terganti.')) return;
+        restoreSnapshot(draft);
         $('status').textContent = 'Draft dipulihkan.';
     });
     $('addTeam').onclick = run(() => {
@@ -1073,9 +1103,9 @@
         }
     }
     $('validate').onclick = run(() => displayValidation(validateTournament(pack())));
-    function accept(obj) {
+    function accept(obj, recovery = false) {
         const report = validateTournament(obj);
-        if (report.errors.length) throw Error(report.errors.slice(0,5).join(' | '));
+        if (!recovery && report.errors.length) throw Error(report.errors.slice(0,5).join(' | '));
         const list=Array.isArray(obj.stages)?obj.stages:[obj];
         if(obj.schemaVersion!==1 || !list.length || list.some(s=>!s || !Array.isArray(s.groups) || !s.groups.length || s.groups.some(g=>!g || !Array.isArray(g.matches) || !g.matches.length) || (s.format && !['swiss','single','double','group','roundrobin'].includes(s.format)))) throw Error('Format JSON tidak valid.');
         stages=list;activeStage=0;data=stages[0];data.id=obj.id;data.title=obj.title;show();
@@ -1176,6 +1206,7 @@
         catch { return null; }
     }
     function renderCatalog() {
+        refreshBackupInfo();
         const list = $('dashList'); list.replaceChildren();
         const q = $('dashSearch').value.toLowerCase().trim();
         const draft = localDraft();
@@ -1195,7 +1226,7 @@
                 b.onclick=dashAction(fn); actions.append(b);
             }
             action(item.draft?'Lanjutkan draft':'Edit', async()=>{
-                if (item.draft) { accept(draft.data); enterEditor(); }
+                if (item.draft) { restoreSnapshot(draft); }
                 else await openPublished(item.id);
             });
             if (!item.draft) {
@@ -1318,12 +1349,32 @@
     $('dashImport').onclick=()=>$('file').click();
     $('file').onchange=dashAction(async()=>{
         if (!$('file').files[0]) return;
-        accept(JSON.parse(await $('file').files[0].text())); enterEditor();
+        const file = $('file').files[0];
+        const obj = JSON.parse(await file.text());
+        const recovery = file.name.endsWith('-draft.json') && confirm('Buka sebagai draft pemulihan? Data tetap harus lolos validasi sebelum publikasi.');
+        accept(obj, recovery); enterEditor();
+        $('file').value = '';
     });
     $('dashBack').onclick=()=>{
         if (editing && !confirm('Simpan turnamen aktif sebagai draft lokal dan kembali? Draft sebelumnya akan diganti.')) return;
-        saveDraft(); editing=false; $('editorPanel').hidden=true; $('dashboard').hidden=false; renderCatalog(); refreshCatalog();
+        saveDraft(); if (draftSaveFailed) return; editing=false; $('editorPanel').hidden=true; $('dashboard').hidden=false; renderCatalog(); refreshCatalog();
     };
+    $('downloadDraft').onclick = run(() => {
+        const payload = pack();
+        download(payload, (validId(payload.id) ? payload.id : 'turnamen') + '-draft.json');
+        $('status').textContent = 'Cadangan draft diunduh. Bukan file publikasi.';
+    });
+    $('downloadSaved').onclick = dashAction(() => {
+        const snapshot = readDraft(draftKey);
+        if (!snapshot?.data) throw Error('Draft tidak tersedia.');
+        download(snapshot.data, (validId(snapshot.data.id) ? snapshot.data.id : 'turnamen') + '-draft.json');
+    });
+    $('recoverPrevious').onclick = dashAction(() => {
+        const snapshot = readDraft(backupKey);
+        if (!snapshot?.data || !confirm('Pulihkan cadangan terakhir? Draft aktif akan diganti.')) return;
+        restoreSnapshot(snapshot);
+        saveDraft();
+    });
     renderCatalog(); refreshCatalog();
 
 </script>
