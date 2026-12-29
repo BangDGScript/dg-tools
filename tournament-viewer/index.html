@@ -50,7 +50,6 @@
         <button id="plus" aria-label="Zoom in">+</button>
         <button id="fit">Fit</button>
         <button id="reset">Reset</button>
-        <a id="full" target="_blank" rel="noopener">Full view</a>
     </header>
     <div id="viewport"><div id="space"><div id="board"></div></div></div>
     <footer id="status">Memuat data...</footer>
@@ -324,10 +323,6 @@
     $('minus').onclick = () => zoom(scale / 1.25);
     $('fit').onclick = fit;
     $('reset').onclick = () => { zoom(1); $('viewport').scrollTo(0,0); };
-    const full = new URL(location.href);
-    full.searchParams.delete('previewOrigin');
-    full.searchParams.delete('lang');
-    $('full').href = full.href;
     const viewport = $('viewport');
     const pointers = new Map();
     let pinch = null;
