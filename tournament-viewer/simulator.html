@@ -43,10 +43,7 @@
     </div>
     <article id="article">
         <h2>Contoh Artikel Turnamen</h2>
-        <p>Paragraf sebelum bracket untuk menguji scrolling halaman artikel.</p>
         <div id="mount"></div>
-        <p><a id="fallback" target="_blank" rel="noopener">Lihat bracket lengkap</a></p>
-        <p>Paragraf setelah bracket untuk menguji apakah pembaca dapat melanjutkan membaca artikel.</p>
     </article>
     <h2>Kode embed</h2>
     <pre id="code"></pre>
@@ -66,7 +63,6 @@
             frame.width = '100%';
             if ($('sandbox').value !== 'none') frame.setAttribute('sandbox', $('sandbox').value);
             $('mount').replaceChildren(frame);
-            $('fallback').href = url.href;
             $('code').textContent = frame.outerHTML;
         }
         $('apply').onclick = apply;
