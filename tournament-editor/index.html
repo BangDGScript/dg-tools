@@ -28,7 +28,7 @@
     </style>
 </head>
 <body>
-    <h1>Tournament Editor V0.7</h1>
+    <h1>Tournament Editor V0.9</h1>
     <p>Ubah data, preview, lalu ekspor JSON ke repository viewer.</p>
     <label>URL viewer <input id="url" type="url"></label>
     <label>ID turnamen <input id="id" value="demo"></label>
@@ -37,6 +37,8 @@
     <label>Peserta elimination <select id="count"><option>4</option><option>8</option><option selected>16</option><option>32</option></select></label>
     <label>Jumlah grup <input id="groupCount" type="number" min="2" max="8" value="2"></label>
     <label>Tim per grup / Round Robin <input id="groupSize" type="number" min="2" max="16" value="4"></label>
+    <label>Pertemuan per pasangan (Group / Round Robin baru) <select id="legs"><option value="1">Single Round Robin</option><option value="2">Double Round Robin</option></select></label>
+    <label><input type="checkbox" id="resetFinal"> Grand Final Reset (Double Elimination baru)</label>
     <button id="advance">Terapkan jalur otomatis</button>
     <button id="new">Turnamen baru</button>
     <button id="load">Muat dari viewer</button>
@@ -45,6 +47,13 @@
         <legend>Stage turnamen</legend>
         <label>Stage aktif <select id="stage"></select></label>
         <label>Nama stage <input id="stageName"></label>
+        <div id="rulesPanel" hidden>
+            <label>Urutan Klasemen <select id="rankMode"><option value="wins">Match Wins</option><option value="points">Points</option></select></label>
+            <label>Poin menang <input id="winPoints" type="number" min="0" max="100" value="3"></label>
+            <label>Poin kalah <input id="lossPoints" type="number" min="0" max="100" value="0"></label>
+            <label>Tiebreaker <select id="tieMode"><option value="diff">Game Diff, lalu Games Won</option><option value="games">Games Won, lalu Game Diff</option></select></label>
+            <button id="applyRules">Terapkan aturan ke semua grup stage aktif</button>
+        </div>
         <button id="addStage">Tambah stage (format dan jumlah tim di atas)</button>
         <label>Transfer peserta dari stage <select id="sourceStage"></select></label>
         <label>Peserta <select id="sourceTeam"></select></label>
@@ -69,6 +78,7 @@
         <p id="teamCount">Database belum dimuat. Klik Muat teams.json atau import database.</p>
     </details>
     <p><button id="saveDraft">Simpan draft</button> <button id="restoreDraft">Pulihkan draft</button></p>
+    <section id="swissInfo" hidden style="background:white;padding:12px;border-radius:8px;margin:12px 0"></section>
     <div id="matches"></div>
     <button id="preview">Preview</button>
     <button id="export">Export JSON</button>
@@ -78,7 +88,11 @@
     <p><a href="../tournament-viewer/simulator.html" target="_blank" rel="noopener">Buka CMS Simulator</a></p>
     <label><input id="onlyStage" type="checkbox" style="width:auto"> Embed hanya stage aktif</label>
     <button id="generateEmbed">Buat kode embed</button>
+    <label>Link Viewer <input id="viewerLink" readonly></label>
+    <button id="copyLink">Salin link Viewer</button>
+    <button id="openViewer">Buka Viewer</button>
     <label>Kode embed <textarea id="embed" readonly></textarea></label>
+    <button id="copyEmbed">Salin kode embed</button>
 <script>
     const $ = id => document.getElementById(id);
     const template = {
@@ -464,7 +478,41 @@
     ]
 };
 
+    // Derive Swiss records from valid results in chronological record groups.
+    function swissState(stage) {
+        const teams = new Map(), warnings = [], pools = new Map();
+        const groups = [...stage.groups].sort((a,b)=>sum(a.record)-sum(b.record));
+        function sum(record) { return record.split('-').map(Number).reduce((a,b)=>a+b,0); }
+        const name = n => typeof n === 'string' && n.trim() && n.trim() !== 'TBD' ? n.trim() : '';
+        const first = groups.find(g=>g.record==='0-0');
+        for (const m of first?.matches || []) for (const side of ['A','B']) {
+            const n = name(m[side.toLowerCase()]);
+            if (!n) continue;
+            if (teams.has(n)) warnings.push('Peserta awal duplikat: '+n);
+            else teams.set(n,{name:n,logo:m['logo'+side]||'',w:0,l:0});
+        }
+        for (const g of groups) {
+            const eligible = [...teams.values()].filter(t=>t.w+'-'+t.l===g.record && t.w<3 && t.l<3);
+            pools.set(g.record,eligible.map(t=>({...t})));
+            const allowed = new Set(eligible.map(t=>t.name)), used = new Set();
+            for (const m of g.matches) {
+                const a=name(m.a), b=name(m.b);
+                const valid = [a,b].filter(Boolean).every(n=>allowed.has(n)&&!used.has(n)) && (!a || a!==b);
+                if (!valid) { warnings.push(g.record+': pairing tidak valid ('+a+' / '+b+')'); continue; }
+                if(a) used.add(a); if(b) used.add(b);
+                if (!a || !b || ['live','upcoming'].includes(m.status)) continue;
+                const target = Math.floor(m.bo/2)+1;
+                if (!Number.isInteger(m.bo)||m.bo<1||m.bo%2===0 || ![m.sa,m.sb].every(x=>Number.isInteger(x)&&x>=0) || Math.max(m.sa,m.sb)!==target || Math.min(m.sa,m.sb)>=target) continue;
+                const winner=teams.get(m.sa>m.sb?a:b), loser=teams.get(m.sa>m.sb?b:a);
+                winner.w++; loser.l++;
+            }
+        }
+        return {teams:[...teams.values()],pools,warnings};
+    }
+    function isSwiss(stage) { return stage.format==='swiss' || (!stage.format && stage.groups.some(g=>g.record==='0-0')); }
     function standings(group) {
+        const rules = group.rules || {};
+        const points = t => t.w * (rules.win ?? 3) + t.l * (rules.loss ?? 0);
         const table = new Map();
         for (const m of group.matches) {
             for (const name of [m.a, m.b]) {
@@ -477,9 +525,15 @@
             a.p++; b.p++; a.sf+=m.sa; a.sa+=m.sb; b.sf+=m.sb; b.sa+=m.sa;
             if(m.sa>m.sb){a.w++; b.l++;}else{b.w++; a.l++;}
         }
-        return [...table.values()].sort((a,b)=>b.w-a.w || (b.sf-b.sa)-(a.sf-a.sa) || b.sf-a.sf || a.name.localeCompare(b.name));
+        const metrics = {wins:t=>t.w, diff:t=>t.sf-t.sa, games:t=>t.sf, points};
+        const order = rules.mode === 'points' ? ['points'] : ['wins'];
+        order.push(...(rules.tie === 'games' ? ['games','diff'] : ['diff','games']));
+        return [...table.values()].map(t=>({...t,points:points(t)})).sort((a,b)=>{
+            for(const key of order) { const delta=metrics[key](b)-metrics[key](a); if(delta) return delta; }
+            return a.name.localeCompare(b.name);
+        });
     }
-    function makeGroups(format, count, size) {
+    function makeGroups(format, count, size, legs=1) {
         const groups = [];
         for (let g=0; g<count; g++) {
             const matches=[];
@@ -488,6 +542,7 @@
                     a:`Team ${g*size+a+1}`, b:`Team ${g*size+b+1}`,
                     logoA:'',logoB:'',sa:null,sb:null,bo:3,time:''});
             }
+            if(legs===2) matches.push(...matches.map(m=>({...m,id:m.id+'-R2',slotA:m.slotB,slotB:m.slotA,a:m.b,b:m.a})));
             groups.push({record:`G${g+1}`,title:format==='group'?`Group ${g+1}`:'Round Robin',matches});
         }
         return {schemaVersion:1,format,id:'turnamen-baru',title:'Turnamen Baru',groups};
@@ -501,7 +556,7 @@
             }
         }
     }
-    function makeBracket(format, count) {
+    function makeBracket(format, count, reset=false) {
         const groups = [];
         const make = (id, sourceA = null, sourceB = null) => ({
             id, a: '', b: '', sa: null, sb: null, bo: 3,
@@ -531,6 +586,7 @@
                 }
             }
             groups.push({record:'GF',title:'Grand Final',matches:[make('GF-1',source(upper.at(-1)[0].id),source(prev[0].id))]});
+            if(reset) groups.push({record:'GFR',title:'Grand Final Reset',matches:[make('GFR-1',source('GF-1','loser'),source('GF-1'))]});
         }
         return {schemaVersion:1,format,id:'turnamen-baru',title:'Turnamen Baru',groups};
     }
@@ -549,6 +605,7 @@
                 if (!s || m['manual'+side]) continue;
                 const from = seen.get(s.id);
                 let winner = from && result(from);
+                if(g.record==='GFR' && winner!=='B') winner=null;
                 if (winner && s.result==='loser') winner = winner==='A'?'B':'A';
                 const name = winner ? from[winner.toLowerCase()] || '' : '';
                 const logo = winner ? from['logo'+winner] || '' : '';
@@ -576,8 +633,20 @@
         $('stage').value=activeStage;
         $('stageName').value=data.stageName || `Stage ${activeStage+1}`;
         $('sourceStage').replaceChildren(...stages.map((s,i)=>({s,i})).filter(x=>x.i<activeStage).map(({s,i})=>new Option(s.stageName || `Stage ${i+1}`,i)));
+        $('rulesPanel').hidden=!['group','roundrobin'].includes(data.format);
+        const rules=data.groups[0].rules || {};
+        $('rankMode').value=rules.mode || 'wins';
+        $('winPoints').value=rules.win ?? 3;
+        $('lossPoints').value=rules.loss ?? 0;
+        $('tieMode').value=rules.tie || 'diff';
         transferUI();
     }
+    $('applyRules').onclick=()=>{
+        const win=Number($('winPoints').value), loss=Number($('lossPoints').value);
+        if(![win,loss].every(n=>Number.isInteger(n)&&n>=0&&n<=100)||win<loss) { alert('Poin harus bilangan bulat 0–100; poin menang minimal sama dengan poin kalah.'); return; }
+        for(const g of data.groups) g.rules={mode:$('rankMode').value,win,loss,tie:$('tieMode').value};
+        transferUI();saveDraft();$('status').textContent='Aturan Klasemen diterapkan. Buka Preview untuk melihat hasil.';
+    };
     function transferUI() {
         const source = $('sourceStage').value === '' ? null : stages[Number($('sourceStage').value)];
         const options=[];
@@ -613,8 +682,8 @@
     });
     function newStage() {
         const format=$('format').value;
-        if(['group','roundrobin'].includes(format)) return makeGroups(format,format==='group'?Math.max(2,Math.min(8,Math.floor(Number($('groupCount').value)||2))):1,Math.max(2,Math.min(16,Math.floor(Number($('groupSize').value)||4))));
-        return format==='swiss'?structuredClone(template):makeBracket(format,Number($('count').value));
+        if(['group','roundrobin'].includes(format)) return makeGroups(format,format==='group'?Math.max(2,Math.min(8,Math.floor(Number($('groupCount').value)||2))):1,Math.max(2,Math.min(16,Math.floor(Number($('groupSize').value)||4))),Number($('legs').value));
+        return format==='swiss'?structuredClone(template):makeBracket(format,Number($('count').value),$('resetFinal').checked);
     }
     $('addStage').onclick=run(()=>{
         const id=$('id').value,title=$('title').value;
@@ -629,6 +698,7 @@
             data.id = $('id').value.trim();
             data.title = $('title').value;
             localStorage.setItem(draftKey, JSON.stringify({data:pack(), teams}));
+            refreshSwiss();
         } catch (err) {
             $('status').textContent = 'Draft gagal disimpan: ' + err.message;
         }
@@ -684,7 +754,21 @@
         rows();
         stageUI();
     }
+    function refreshSwiss() {
+        const box=$('swissInfo'); box.hidden=!isSwiss(data); box.replaceChildren();
+        if(box.hidden) return;
+        const state=swissState(data), record=currentGroup().record;
+        const line=(text)=>{const p=document.createElement('p');p.textContent=text;box.append(p);};
+        line('Rekor Swiss otomatis · 3 menang = Qualified · 3 kalah = Eliminated');
+        for(const [label,filter] of [['Qualified',t=>t.w===3],['Eliminated',t=>t.l===3],['Aktif',t=>t.w<3&&t.l<3]]) {
+            const list=state.teams.filter(filter);
+            line(label+' ('+list.length+'): '+(list.map(t=>t.name+' ('+t.w+'-'+t.l+')').join(', ')||'—'));
+        }
+        line('Peserta yang memenuhi rekor '+record+': '+((state.pools.get(record)||[]).map(t=>t.name).join(', ')||'—'));
+        if(state.warnings.length) line('Periksa pairing: '+state.warnings.join('; '));
+    }
     function rows() {
+        refreshSwiss();
         $('matches').replaceChildren();
         const group = data.groups[Number($('group').value)];
         $('roundTitle').value = group.title || '';
@@ -727,6 +811,21 @@
                 select.append(new Option(teams.length ? '— Pilih tim dari database —' : 'Database belum dimuat', ''));
                 teams.forEach((t, i) => select.append(new Option(t.name + (t.country ? ' · ' + t.country : ''), i)));
                 select.disabled = !teams.length;
+                if(isSwiss(data) && group.record!=='0-0') {
+                    const pool=document.createElement('select');
+                    pool.append(new Option('Pilih peserta sesuai rekor '+group.record,''));
+                    const used=new Set(group.matches.flatMap(x=>[x.a,x.b]));
+                    for(const t of swissState(data).pools.get(group.record)||[]) {
+                        if(!used.has(t.name)) pool.append(new Option(t.name,t.name));
+                    }
+                    pool.onchange=()=>{
+                        const t=(swissState(data).pools.get(group.record)||[]).find(t=>t.name===pool.value);
+                        if(!t) return;
+                        if((m.sa!=null||m.sb!=null)&&!confirm('Ganti peserta dan reset skor?')) return;
+                        editTeam(group,m,side,t.name,t.logo); rows(); saveDraft();
+                    };
+                    panel.append(pool);
+                }
                 const nameKey = side.toLowerCase();
                 const logoKey = 'logo' + side;
                 const syncSelection = () => {
@@ -761,11 +860,14 @@
                     input.oninput = () => {
                         if (m['slot'+side]!=null) {
                             editTeam(group,m,side,key===nameKey?input.value:m[nameKey],key===logoKey?input.value:m[logoKey]);
-                        } else m[key] = input.value;
+                        } else {
+                            if(key===nameKey && m[key]!==input.value && isSwiss(data)) {m.sa=null;m.sb=null;m.status='';}
+                            m[key] = input.value;
+                        }
                         syncSelection();
                         saveDraft();
                     };
-                    input.onchange = () => { if(m['slot'+side]!=null) rows(); };
+                    input.onchange = () => { if(m['slot'+side]!=null || isSwiss(data)) rows(); };
                     field.append(input);
                     manual.append(field);
                 }
@@ -871,10 +973,20 @@
     });
     function generateEmbed() {
         const u=url();
+        $('viewerLink').value=u.href;
         const height=Math.max(250,Math.min(1200,Number($('height').value)||500));
         $('embed').value=`<iframe src="${u.href.replace(/&/g,'&amp;')}" width="100%" height="${height}" style="border:0" loading="lazy"></iframe>`;
     }
     $('generateEmbed').onclick=run(generateEmbed);
+    async function copyField(id) {
+        generateEmbed();
+        const field=$(id);
+        try { await navigator.clipboard.writeText(field.value); $('status').textContent='Disalin.'; }
+        catch { field.focus(); field.select(); $('status').textContent='Salin teks yang dipilih secara manual.'; }
+    }
+    $('copyLink').onclick=run(()=>copyField('viewerLink'));
+    $('copyEmbed').onclick=run(()=>copyField('embed'));
+    $('openViewer').onclick=run(()=>window.open(url().href,'_blank','noopener'));
     $('preview').onclick = run(() => {
         const u = url();
         const frame = $('frame');
