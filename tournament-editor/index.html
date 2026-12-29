@@ -29,23 +29,29 @@
         .dashboard-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; }
         .dashboard-card p { color:#6b7280; }
         [hidden] { display:none !important; }
-    </style>
+        #dashList .dashboard-card { padding:10px 12px; margin:5px 0; }
+    #dashList .dashboard-card p { margin:4px 0; }
+    #dashList button { padding:6px 9px; }
+    button.delete-action { background:white; color:#b91c1c; border:1px solid #b91c1c; }
+</style>
 </head>
 <body>
-    <h1>Tournament Manager V0.13 (Manual Publishing)</h1>
+    <h1>Tournament Manager V0.13.1 (Manual Publishing)</h1>
     <section id="dashboard">
-        <p>Cari turnamen yang telah dipublikasikan atau lanjutkan draft lokal.</p>
+        <p>Kelola draft lokal, draft bersama, dan turnamen Published.</p>
         <div class="dashboard-actions">
             <button id="dashNew">Buat turnamen baru</button>
             <button id="dashRefresh">Muat ulang daftar</button>
         </div>
         <label>Cari turnamen <input id="dashSearch" placeholder="Nama atau ID turnamen"></label>
-        <div class="dashboard-card"><strong>Pemulihan draft lokal</strong><p id="backupInfo"></p><button id="recoverPrevious">Pulihkan cadangan terakhir</button> <button id="downloadSaved">Download draft tersimpan</button></div>
+        <div class="dashboard-card"><strong>Pemulihan draft lokal</strong><p id="backupInfo"></p><button id="recoverPrevious">Pulihkan cadangan terakhir</button> <button id="deleteBackup">Delete cadangan</button> <button id="downloadSaved">Download draft tersimpan</button></div>
         <p id="dashStatus" role="status"></p>
+        <label>Filter <select id="dashFilter"><option value="all">Semua</option><option value="local">Draft lokal</option><option value="shared">Draft bersama</option><option value="published">Published</option></select></label>
         <div id="dashList"></div>
+        <div class="dashboard-actions"><button id="pagePrev">Sebelumnya</button><span id="pageInfo"></span><button id="pageNext">Berikutnya</button></div>
         <div class="dashboard-card">
             <label>Buka berdasarkan ID <input id="dashId" placeholder="Contoh: demo"></label>
-            <button id="dashOpen">Buka turnamen</button>
+            <select id="dashSource"><option value="published">Published</option><option value="shared">Draft bersama</option></select> <button id="dashOpen">Buka turnamen</button>
             <button id="dashImport">Import JSON</button>
         </div>
     </section>
@@ -125,7 +131,7 @@
     <section id="swissInfo" hidden style="background:white;padding:12px;border-radius:8px;margin:12px 0"></section>
     <div id="matches"></div>
     <button id="preview">Preview</button>
-    <button id="export">Export JSON</button>
+    <button id="export">Export untuk publikasi</button> <button id="exportShared">Export draft bersama</button> <a href="https://github.com/bangdgscript/dg-tools/tree/HEAD/tournament-editor/data" target="_blank" rel="noopener">Folder draft bersama</a>
     <button id="validate">Periksa data</button>
     <div id="validation" role="status" hidden></div>
     <details>
@@ -1193,56 +1199,96 @@
         u.searchParams.set('id', id);
         return u.href;
     }
-    async function openPublished(id) {
+    function jsonURL(id, type) {
         if (!validId(id)) throw Error('ID tidak valid.');
         const base = $('url').value.replace(/index\.html$/, '').replace(/\/?$/, '/');
-        const r = await fetch(new URL('data/' + id + '.json', base), {cache:'no-store'});
-        if (!r.ok) throw Error('Turnamen tidak ditemukan.');
-        accept(await r.json());
+        return new URL((type === 'shared' ? '../tournament-editor/data/' : 'data/') + id + '.json', base);
+    }
+    async function fetchTournament(id, type) {
+        const r = await fetch(jsonURL(id,type), {cache:'no-store'});
+        if (!r.ok) throw Error('JSON tidak ditemukan (HTTP '+r.status+').');
+        const obj = await r.json();
+        if (obj.id !== id) throw Error('ID JSON tidak sesuai nama file.');
+        return obj;
+    }
+    async function openPublished(id, type = 'published') {
+        const obj = await fetchTournament(id,type);
+        if (localDraft() && !confirm('Buka versi repository? Draft lokal dapat terganti saat menyimpan.')) return;
+        accept(obj, type === 'shared');
         enterEditor();
     }
     function localDraft() {
         try { return JSON.parse(localStorage.getItem(draftKey) || 'null'); }
         catch { return null; }
     }
+    let page = 0;
+    const pageSize = 10;
     function renderCatalog() {
         refreshBackupInfo();
         const list = $('dashList'); list.replaceChildren();
         const q = $('dashSearch').value.toLowerCase().trim();
+        const filter = $('dashFilter').value;
         const draft = localDraft();
         const entries = [...catalog];
-        if (draft?.data && validId(draft.data.id)) {
-            entries.unshift({id:draft.data.id, title:draft.data.title, draft:true});
-        }
-        for (const item of entries) {
-            if (!(item.id + ' ' + item.title).toLowerCase().includes(q)) continue;
+        if (draft?.data && validId(draft.data.id)) entries.unshift({id:draft.data.id,title:draft.data.title,type:'local'});
+        const filtered = entries.filter(item => (filter === 'all' || filter === item.type) && (item.id+' '+item.title).toLowerCase().includes(q));
+        const pages = Math.max(1,Math.ceil(filtered.length/pageSize));
+        page = Math.max(0,Math.min(page,pages-1));
+        $('pageInfo').textContent = `Halaman ${page+1}/${pages} · ${filtered.length} entri`;
+        $('pagePrev').disabled = page===0;
+        $('pageNext').disabled = page+1>=pages;
+        for (const item of filtered.slice(page*pageSize,(page+1)*pageSize)) {
             const card = document.createElement('article'); card.className='dashboard-card';
             const title = document.createElement('strong'); title.textContent=item.title || item.id;
             const meta = document.createElement('p');
-            meta.textContent=(item.draft?'Draft lokal':'Published') + ' · ' + item.id;
+            meta.textContent=({local:'Draft lokal',shared:'Draft bersama',published:'Published'})[item.type]+' · '+item.id;
             const actions = document.createElement('div'); actions.className='dashboard-actions';
-            function action(label, fn) {
+            function action(label, fn, danger=false) {
                 const b=document.createElement('button'); b.textContent=label;
+                if(danger) b.className='delete-action';
                 b.onclick=dashAction(fn); actions.append(b);
             }
-            action(item.draft?'Lanjutkan draft':'Edit', async()=>{
-                if (item.draft) { restoreSnapshot(draft); }
-                else await openPublished(item.id);
+            action(item.type==='local'?'Lanjutkan draft':'Edit', async()=>{
+                if(item.type==='local') restoreSnapshot(draft);
+                else await openPublished(item.id,item.type);
             });
-            if (!item.draft) {
+            if(item.type==='published') {
                 action('Buka Viewer',()=>window.open(viewerFor(item.id),'_blank','noopener'));
-                action('Salin link',async()=>copyDashboard(viewerFor(item.id)));
-                action('Salin embed',async()=>copyDashboard(`<iframe src="${viewerFor(item.id).replace(/&/g,'&amp;')}" width="100%" height="500" style="border:0" loading="lazy"></iframe>`));
+                action('Salin link',()=>copyDashboard(viewerFor(item.id)));
+                action('Salin embed',()=>copyDashboard(`<iframe src="${viewerFor(item.id).replace(/&/g,'&amp;')}" width="100%" height="500" style="border:0" loading="lazy"></iframe>`));
             }
+            action('Download JSON',async()=>{
+                const obj=item.type==='local'?draft.data:await fetchTournament(item.id,item.type);
+                if(item.type==='local') {
+                    const report=validateTournament(obj);
+                    if(report.errors.length) throw Error('Perbaiki error sebelum publikasi: '+report.errors.slice(0,3).join(' | '));
+                    if(report.warnings.length && !confirm('Ada peringatan. Tetap download untuk publikasi?')) return;
+                }
+                download(obj,item.id+'.json');
+            });
+            if(item.type==='local') action('Export draft bersama',()=>download(draft.data,item.id+'.json'));
+            action('Delete',()=>{
+                const warning=item.type==='published'?' Embed dengan ID ini akan berhenti tampil setelah file dihapus.':'';
+                if(!confirm('Apakah yakin mau di-Delete: '+item.id+'?'+warning)) return;
+                if(item.type==='local') { localStorage.removeItem(draftKey); renderCatalog(); }
+                else {
+                    const folder=item.type==='shared'?'tournament-editor':'tournament-viewer';
+                    window.open('https://github.com/bangdgscript/dg-tools/blob/HEAD/'+folder+'/data/'+item.id+'.json','_blank','noopener');
+                    $('dashStatus').textContent='Hapus file melalui menu GitHub, commit, lalu muat ulang daftar.';
+                }
+            },true);
             card.append(title,meta,actions); list.append(card);
         }
-        if (!list.children.length) list.textContent='Tidak ada turnamen yang cocok.';
+        if(!list.children.length) list.textContent='Tidak ada turnamen yang cocok.';
     }
+    $('pagePrev').onclick=()=>{page--;renderCatalog();};
+    $('pageNext').onclick=()=>{page++;renderCatalog();};
+    $('dashFilter').onchange=()=>{page=0;renderCatalog();};
     async function copyDashboard(value) {
         try { await navigator.clipboard.writeText(value); $('dashStatus').textContent='Disalin.'; }
         catch { window.prompt('Salin teks berikut:',value); }
     }
-    const catalogKey = 'dg-tournament-catalog-v1';
+    const catalogKey = 'dg-tournament-catalog-v2';
     const cacheTTL = 15 * 60 * 1000;
     let catalogTime = 0, blockedUntil = 0, fetchingCatalog = false;
     try {
@@ -1271,7 +1317,10 @@
         fetchingCatalog = true; $('dashRefresh').disabled = true;
         catalogStatus('Memuat daftar turnamen...');
         try {
-            const r = await fetch('https://api.github.com/repos/bangdgscript/dg-tools/contents/tournament-viewer/data', {cache:'no-store'});
+            for (const type of ['published','shared']) {
+            const folder=type==='shared'?'tournament-editor':'tournament-viewer';
+            const r = await fetch('https://api.github.com/repos/bangdgscript/dg-tools/contents/'+folder+'/data', {cache:'no-store'});
+            if(r.status===404 && type==='shared') { catalog=catalog.filter(x=>x.type!==type); continue; }
             if (!r.ok) {
                 if (r.status === 403 || r.status === 429) {
                     const retry = Number(r.headers.get('retry-after')) || 0;
@@ -1284,17 +1333,19 @@
             }
             const files = await r.json();
             if (!Array.isArray(files)) throw Error('Daftar GitHub tidak valid.');
-            catalog = files.filter(f=>f.type==='file' && f.name.endsWith('.json') && f.name!=='teams.json')
-                .map(f=>({id:f.name.slice(0,-5),title:f.name.slice(0,-5).replace(/-/g,' ')}))
+            const entries = files.filter(f=>f.type==='file' && f.name.endsWith('.json') && f.name!=='teams.json')
+                .map(f=>({id:f.name.slice(0,-5),title:f.name.slice(0,-5).replace(/-/g,' '),type}))
                 .filter(f=>validId(f.id));
+            catalog = [...catalog.filter(x=>x.type!==type), ...entries];
+            }
             catalogTime = Date.now(); blockedUntil = 0; persistCatalog();
             catalogStatus(catalog.length+' file turnamen ditemukan.');
         } catch(err) { catalogStatus(err.message); }
         finally { fetchingCatalog = false; $('dashRefresh').disabled = false; renderCatalog(); }
     }
-    $('dashSearch').oninput = renderCatalog;
+    $('dashSearch').oninput = ()=>{page=0;renderCatalog();};
     $('dashRefresh').onclick = () => refreshCatalog(true);
-    $('dashOpen').onclick = dashAction(()=>openPublished($('dashId').value.trim()));
+    $('dashOpen').onclick = dashAction(()=>openPublished($('dashId').value.trim(),$('dashSource').value));
     let wizardStep = 1;
     const slug = title => title.toLowerCase().normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,'-').replace(/^-|-$/g,'');
     function wizardUI() {
@@ -1338,6 +1389,9 @@
             const existing=await fetch(new URL('data/'+id+'.json',base),{cache:'no-store'});
             if (existing.ok) throw Error('ID sudah digunakan pada Viewer. Pilih nama lain.');
             if (existing.status!==404) throw Error('Tidak dapat memeriksa ID. Coba lagi.');
+            const shared = await fetch(jsonURL(id,'shared'),{cache:'no-store'});
+            if(shared.ok) throw Error('ID sudah digunakan pada draft bersama.');
+            if(shared.status!==404) throw Error('Tidak dapat memeriksa draft bersama.');
             if (localDraft() && !confirm('Draft lokal sebelumnya akan diganti. Lanjutkan?')) return;
             for (const [target,source] of [['format','wizFormat'],['count','wizCount'],['groupCount','wizGroups'],['groupSize','wizSize'],['legs','wizLegs']]) $(target).value=$(source).value;
             $('resetFinal').checked=$('wizReset').checked;
@@ -1374,6 +1428,17 @@
         if (!snapshot?.data || !confirm('Pulihkan cadangan terakhir? Draft aktif akan diganti.')) return;
         restoreSnapshot(snapshot);
         saveDraft();
+    });
+    $('exportShared').onclick = run(()=>{
+        const obj=pack();
+        if(!validId(obj.id)) throw Error('ID tidak valid.');
+        download(obj,obj.id+'.json');
+        $('status').textContent='Upload ke tournament-editor/data/ untuk draft bersama.';
+    });
+    $('deleteBackup').onclick=dashAction(()=>{
+        if(readDraft(backupKey) && confirm('Apakah yakin mau di-Delete cadangan lokal?')) {
+            localStorage.removeItem(backupKey); renderCatalog();
+        }
     });
     renderCatalog(); refreshCatalog();
 
